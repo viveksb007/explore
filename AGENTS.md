@@ -52,7 +52,11 @@ Not every topic needs every part. A pure explainer is just `index.html` +
 
 - Plain HTML/CSS/JS, **no build step**. Renders as-is on GitHub Pages at
   `<user>.github.io/<repo>/<topic>/`. `.nojekyll` at repo root serves files raw.
-- Self-contained; no external CDN the page breaks without.
+- Prefer self-contained (renders raw on Pages, works offline). A pinned,
+  well-known CDN is allowed for a rendering aid like Mermaid
+  (`mermaid@11/dist/mermaid.min.js`) — keep the diagram *source* inline (e.g. a
+  `<pre class="mermaid">` block) so it degrades to readable text if the CDN is
+  unreachable. Don't depend on a CDN for content the page can't do without.
 - After adding a topic, link its explainer from the repo-root `index.html` and
   list the topic in `README.md`.
 - Cite sources in the topic's `README.md` so a claim can be traced.
