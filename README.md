@@ -9,4 +9,6 @@ GitHub Pages.
 
 ## Topics
 
-_None yet — added here as work starts._
+- [`harbor-terminus-bedrock/`](harbor-terminus-bedrock/) — build a
+  [Harbor](https://www.harborframework.com) agent-eval task and solve it with a
+  real agent and benchmarking multiple models.

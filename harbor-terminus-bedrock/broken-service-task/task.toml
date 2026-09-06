@@ -1,0 +1,31 @@
+schema_version = "1.4"
+
+[task]
+name = "viveksb007/widget-api-health"
+version = "1.0.0"
+description = "Diagnose and fix a Go web service whose /health endpoint reports unhealthy."
+authors = [{ name = "viveksb007" }]
+keywords = ["debugging", "go", "http", "systems"]
+
+[metadata]
+category = "debugging"
+difficulty_explanation = """
+Single root cause: config.json points data_dir at /var/lib/widget, but the
+required data file ships at /app/data/schema.sql. Discoverable via the /health
+response body and the server's stderr log. No Go code change is required; the
+intended fix is a one-line config edit. Copying the data file to the configured
+path is an equally valid fix.
+"""
+
+[environment]
+os = "linux"
+network_mode = "no-network"
+build_timeout_sec = 600
+cpus = 1
+memory_mb = 1024
+
+[agent]
+timeout_sec = 900
+
+[verifier]
+timeout_sec = 300

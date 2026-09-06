@@ -1,0 +1,10 @@
+# Models to benchmark against broken-service-task (litellm/Bedrock strings).
+# One per line; blank lines and #-comments ignored.
+# fable-5 excluded: Bedrock returns "data retention mode 'default' is not
+# available for this model" (an account-level setting).
+bedrock/us.anthropic.claude-sonnet-5
+bedrock/us.anthropic.claude-opus-5
+bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0
+bedrock/converse/zai.glm-4.7
+bedrock/converse/zai.glm-5
+bedrock/us.xai.grok-4.6

@@ -1,0 +1,4 @@
+{
+  "listen": ":8080",
+  "data_dir": "/var/lib/widget"
+}

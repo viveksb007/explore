@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How Harbor runs a task (with real Bedrock calls)</title>
+<style>
+  :root{
+    color-scheme: light dark;
+    --bg:#ffffff; --ink:#1a1a1a; --muted:#666; --line:#c9c9c9; --panel:#f5f5f5;
+    --host:#2563eb; --cont:#059669; --cloud:#d97706; --verify:#7c3aed;
+    --hostbg:#e8f0fe; --contbg:#e6f6ef; --cloudbg:#fdf1e0; --verifybg:#f1e9fd;
+    --code:#f0f0f0;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0f1115; --ink:#e7e7e7; --muted:#9aa0a6; --line:#3a3f47; --panel:#181b20;
+      --host:#7aa2ff; --cont:#4fd6a3; --cloud:#f0b45e; --verify:#b794f6;
+      --hostbg:#16233f; --contbg:#12312a; --cloudbg:#33260f; --verifybg:#241a3a;
+      --code:#12151b;
+    }
+  }
+  *{box-sizing:border-box}
+  body{font:16px/1.6 system-ui,sans-serif;max-width:56rem;margin:2.5rem auto;padding:0 1.1rem;background:var(--bg);color:var(--ink)}
+  h1{margin-bottom:.15rem;font-size:1.7rem}
+  h2{margin-top:2.4rem;border-bottom:1px solid var(--line);padding-bottom:.3rem}
+  h3{margin-top:1.6rem;font-size:1.1rem}
+  p.sub{color:var(--muted);margin-top:0}
+  .layer{color:var(--muted);font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;font-weight:600}
+  figure{margin:1rem 0}
+  figcaption{color:var(--muted);font-size:.86rem;margin-top:.4rem}
+  svg{max-width:100%;height:auto;display:block}
+  code{background:var(--code);padding:.1em .35em;border-radius:4px;font-size:.9em}
+  pre{background:var(--code);padding:.9rem 1rem;border-radius:8px;overflow:auto;font-size:.82rem;line-height:1.45;border:1px solid var(--line)}
+  pre b{color:var(--cloud);font-weight:700}
+  .keys{color:var(--host);font-weight:700}
+  .card{border:1px solid var(--line);border-radius:8px;padding:.8rem 1rem;background:var(--panel)}
+  table{border-collapse:collapse;width:100%;font-size:.9rem;margin:.6rem 0}
+  th,td{border:1px solid var(--line);padding:.4rem .55rem;text-align:left}
+  th{background:var(--panel)}
+  .trail{list-style:none;padding:0;margin:.5rem 0;font-size:.9rem}
+  .trail li{padding:.25rem 0 .25rem .2rem;border-left:2px solid var(--line);padding-left:.8rem;margin-left:.3rem}
+  .trail .cmd{font-family:ui-monospace,monospace;color:var(--host)}
+  .trail .why{color:var(--muted)}
+  .trail li.fix{border-left-color:var(--cont)}
+  .trail li.fix .cmd{color:var(--cont)}
+  .mermaid-card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:1rem 1.1rem;overflow:auto}
+  .mermaid-card svg{width:100%;height:auto}
+  details{margin:.4rem 0 0}summary{cursor:pointer;color:var(--muted);font-size:.85rem}
+  .pill{display:inline-block;padding:.05em .5em;border-radius:999px;font-size:.78rem;border:1px solid var(--line)}
+</style>
+</head>
+<body>
+
+<h1>How Harbor runs a task</h1>
+<p class="sub">…and where the calls to AWS Bedrock actually happen. Every diagram
+and payload below is from a real run of <code>broken-service-task</code> with
+<code>terminus-2</code> → Claude Sonnet on Bedrock.</p>
+
+<!-- ================= LAYER 1 ================= -->
+<h2>1 · Mental model: two planes and a referee</h2>
+<p class="layer">Mental model</p>
+<p>Harbor splits the world in two. The <b style="color:var(--host)">brain</b>
+(the agent + the LLM) runs on your <b style="color:var(--host)">host</b>. The
+<b style="color:var(--cont)">hands</b> (a throwaway terminal) run inside a
+<b style="color:var(--cont)">Docker container</b>. The LLM lives out on
+<b style="color:var(--cloud)">Bedrock</b>. A <b style="color:var(--verify)">verifier</b>
+grades the result. Crucially: <em>the LLM never touches the container, and the
+container never touches the internet.</em></p>
+
+<figure>
+<div class="mermaid-card">
+<pre class="mermaid">
+%%{init: {"theme":"neutral","flowchart":{"htmlLabels":true,"nodeSpacing":45,"rankSpacing":60}}}%%
+flowchart LR
+  subgraph HOST["HOST — your machine"]
+    direction TB
+    CLI["harbor CLI · orchestrates the run"]
+    AGENT["terminus-2 agent · the loop"]
+    LITELLM["litellm · speaks Bedrock, counts tokens"]
+    subgraph CONT["CONTAINER · no-network sandbox"]
+      direction TB
+      TMUX["tmux session"]
+      SH["bash shell"]
+      API["widget-api :8080"]
+      TMUX --- SH --- API
+    end
+    CLI --> AGENT --> LITELLM
+    AGENT -- "keystrokes to tmux" --> TMUX
+    TMUX -- "terminal output back" --> AGENT
+  end
+  BEDROCK["AWS BEDROCK · Converse API · claude-sonnet-5 / etc"]
+  LITELLM == "prompt (HTTPS + SigV4)" ==> BEDROCK
+  BEDROCK == "reply + token usage" ==> LITELLM
+  style HOST fill:#e8f0fe,stroke:#2563eb,color:#111
+  style CONT fill:#e6f6ef,stroke:#059669,color:#111
+  style BEDROCK fill:#fdf1e0,stroke:#d97706,color:#111
+</pre>
+</div>
+<figcaption>The <b>container is nested inside the host</b> — it exists only as a sandbox on your machine. The host ⇄ container edges (keystrokes / output) stay inside that box; only the bold host ⇄ Bedrock edges leave the machine.</figcaption>
+</figure>
+<!-- ================= LAYER 2 ================= -->
+<h2>2 · Mechanism: the lifecycle of one run</h2>
+<p class="layer">Mechanism</p>
+<p>A run is a short pipeline. Everything before and after the loop happens once;
+the middle <b style="color:var(--host)">agent loop</b> is where the Bedrock calls
+pile up — one call per turn.</p>
+
+<figure>
+<svg viewBox="0 0 780 470" role="img" aria-label="Run lifecycle">
+  <defs>
+    <marker id="b" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L7,3 L0,6 Z" fill="var(--line)"/>
+    </marker>
+    <marker id="c" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L7,3 L0,6 Z" fill="var(--host)"/>
+    </marker>
+  </defs>
+  <!-- linear steps -->
+  <g font-size="13">
+    <rect x="20" y="20" width="200" height="44" rx="7" fill="var(--panel)" stroke="var(--line)"/>
+    <text x="34" y="40" fill="var(--ink)" font-weight="600">1 · build image</text>
+    <text x="34" y="56" fill="var(--muted)" font-size="11.5">Dockerfile → go build</text>
+
+    <rect x="20" y="80" width="200" height="44" rx="7" fill="var(--panel)" stroke="var(--line)"/>
+    <text x="34" y="100" fill="var(--ink)" font-weight="600">2 · start container</text>
+    <text x="34" y="116" fill="var(--muted)" font-size="11.5">the no-network sandbox</text>
+
+    <rect x="20" y="140" width="200" height="44" rx="7" fill="var(--panel)" stroke="var(--line)"/>
+    <text x="34" y="160" fill="var(--ink)" font-weight="600">3 · agent setup</text>
+    <text x="34" y="176" fill="var(--muted)" font-size="11.5">start tmux session</text>
+
+    <line x1="120" y1="64" x2="120" y2="79" stroke="var(--line)" marker-end="url(#b)"/>
+    <line x1="120" y1="124" x2="120" y2="139" stroke="var(--line)" marker-end="url(#b)"/>
+    <line x1="120" y1="184" x2="120" y2="205" stroke="var(--line)" marker-end="url(#b)"/>
+  </g>
+
+  <!-- LOOP box -->
+  <rect x="20" y="208" width="500" height="176" rx="10" fill="none" stroke="var(--host)" stroke-width="2" stroke-dasharray="6 4"/>
+  <text x="34" y="228" fill="var(--host)" font-weight="700" font-size="13">4 · AGENT LOOP  (repeat until task_complete — 12× here)</text>
+
+  <!-- 4-node cycle -->
+  <g font-size="12">
+    <rect x="40" y="242" width="200" height="40" rx="6" fill="var(--hostbg)" stroke="var(--host)"/>
+    <text x="52" y="260" fill="var(--ink)" font-weight="600">a · build prompt</text>
+    <text x="52" y="275" fill="var(--muted)" font-size="11">instruction + terminal so far</text>
+
+    <rect x="300" y="242" width="200" height="40" rx="6" fill="var(--cloudbg)" stroke="var(--cloud)"/>
+    <text x="312" y="260" fill="var(--ink)" font-weight="600">b · call Bedrock</text>
+    <text x="312" y="275" fill="var(--muted)" font-size="11">Converse → reply + usage</text>
+
+    <rect x="300" y="316" width="200" height="40" rx="6" fill="var(--contbg)" stroke="var(--cont)"/>
+    <text x="312" y="334" fill="var(--ink)" font-weight="600">c · send keystrokes</text>
+    <text x="312" y="349" fill="var(--muted)" font-size="11">type command into tmux</text>
+
+    <rect x="40" y="316" width="200" height="40" rx="6" fill="var(--panel)" stroke="var(--line)"/>
+    <text x="52" y="334" fill="var(--ink)" font-weight="600">d · read output</text>
+    <text x="52" y="349" fill="var(--muted)" font-size="11">capture pane → next obs</text>
+
+    <line x1="240" y1="262" x2="298" y2="262" stroke="var(--host)" marker-end="url(#c)"/>
+    <line x1="400" y1="282" x2="400" y2="314" stroke="var(--host)" marker-end="url(#c)"/>
+    <line x1="300" y1="336" x2="242" y2="336" stroke="var(--host)" marker-end="url(#c)"/>
+    <line x1="140" y1="316" x2="140" y2="284" stroke="var(--host)" marker-end="url(#c)"/>
+  </g>
+
+  <!-- verifier + reward -->
+  <line x1="270" y1="384" x2="270" y2="402" stroke="var(--line)" marker-end="url(#b)"/>
+  <rect x="20" y="404" width="240" height="46" rx="7" fill="var(--verifybg)" stroke="var(--verify)"/>
+  <text x="34" y="424" fill="var(--ink)" font-weight="600">5 · verifier</text>
+  <text x="34" y="440" fill="var(--muted)" font-size="11.5">run tests/test.sh in container</text>
+
+  <rect x="300" y="404" width="220" height="46" rx="7" fill="var(--panel)" stroke="var(--line)"/>
+  <text x="314" y="424" fill="var(--ink)" font-weight="600">reward.txt → 1.0</text>
+  <text x="314" y="440" fill="var(--muted)" font-size="11.5">+ tokens, cost, timings</text>
+  <line x1="260" y1="427" x2="298" y2="427" stroke="var(--line)" marker-end="url(#b)"/>
+
+  <!-- side note -->
+  <text x="548" y="250" fill="var(--muted)" font-size="12">Only step&nbsp;<tspan fill="var(--cloud)" font-weight="700">b</tspan> leaves</text>
+  <text x="548" y="268" fill="var(--muted)" font-size="12">the machine (→ Bedrock).</text>
+  <text x="548" y="292" fill="var(--muted)" font-size="12">Steps a, c, d are local:</text>
+  <text x="548" y="310" fill="var(--muted)" font-size="12">the host talking to its</text>
+  <text x="548" y="328" fill="var(--muted)" font-size="12">own container.</text>
+</svg>
+<figcaption>The loop ran <b>12 times</b> for Sonnet — 12 Bedrock calls — before the
+agent declared <code>task_complete</code>. Then the verifier ran once.</figcaption>
+</figure>
+
+<!-- ================= LAYER 3 ================= -->
+<h2>3 · The wire: a real Bedrock call</h2>
+<p class="layer">Wire detail</p>
+<p>Step <b style="color:var(--cloud)">b</b> is an HTTPS <code>POST</code> to the
+Bedrock <b>Converse</b> endpoint, signed with AWS SigV4. Here is an actual
+request/response pair captured from litellm (auth values redacted):</p>
+
+<div>
+<div>
+<h3>Request → Bedrock</h3>
+<pre>POST https://<b>bedrock-runtime.us-west-2.amazonaws.com</b>
+     /model/<b>us.anthropic.claude-sonnet-5</b>/converse
+Content-Type: application/json
+X-Amz-Date: 20260906T195923Z
+X-Amz-Security-Token: IQ****MT
+Authorization: AWS4-HMAC-SHA256 …****d8
+
+{
+  "messages": [
+    { "role": "user",
+      "content": [{ "text": "…instruction +\n              terminal output so far…" }] }
+  ],
+  "inferenceConfig": { "maxTokens": 64 }
+}</pre>
+</div>
+<div>
+<h3>Response ← Bedrock</h3>
+<pre>{
+  "metrics": { "latencyMs": 1565 },
+  "output": {
+    "message": {
+      "role": "assistant",
+      "content": [{ "text":
+        "{ \"analysis\": …,\n          \"commands\": [{\"keystrokes\":\"ls -la\\n\"}],\n          \"task_complete\": false }" }]
+    }
+  },
+  "stopReason": "end_turn",
+  "usage": {
+    <b>"inputTokens": 26</b>,
+    <b>"outputTokens": 20</b>,
+    <b>"cacheReadInputTokens": 0</b>,
+    "totalTokens": 46
+  }
+}</pre>
+</div>
+</div>
+
+<p>terminus-2 asks the model (via its system prompt) to reply as JSON with
+<code>analysis</code>, <code>plan</code>, a list of <code>commands</code>
+(keystrokes), and <code>task_complete</code>. It executes the keystrokes, feeds
+the new terminal state back in, and loops.</p>
+
+<h3>Where the metrics come from</h3>
+<p>Every response carries a <code>usage</code> block. Harbor sums it across the
+loop and prices it — that's the entire benchmark:</p>
+<table>
+<tr><th>Bedrock field (per call)</th><th>Harbor metric (per trial)</th></tr>
+<tr><td><code>usage.inputTokens</code></td><td><code>n_input_tokens</code> — 36,663 total</td></tr>
+<tr><td><code>usage.outputTokens</code></td><td><code>n_output_tokens</code> — 2,292 total</td></tr>
+<tr><td><code>usage.cacheReadInputTokens</code></td><td><code>n_cache_tokens</code> — 30,768 (cache hits)</td></tr>
+<tr><td>(summed × price)</td><td><code>cost_usd</code> — $0.0715</td></tr>
+<tr><td><code>metrics.latencyMs</code></td><td><code>api_request_times_msec[]</code></td></tr>
+<tr><td># of calls</td><td><code>n_episodes</code> — 12</td></tr>
+</table>
+
+<h2>4 · What the 12 calls actually did</h2>
+<p>Reconstructed from the agent's terminal recording — each line is roughly one
+turn's command and what it revealed:</p>
+<ul class="trail">
+<li><span class="cmd">ls -la /app</span> <span class="why">— survey the app dir</span></li>
+<li><span class="cmd">cat run.sh · cat main.go</span> <span class="why">— learn how it starts &amp; what /health checks</span></li>
+<li><span class="cmd">cat config.json</span> <span class="why">— sees <code>data_dir=/var/lib/widget</code></span></li>
+<li><span class="cmd">ls -la /var/lib/widget</span> <span class="why">— it doesn't exist</span></li>
+<li><span class="cmd">ls -la /app/data · cat data/schema.sql</span> <span class="why">— the file is actually <em>here</em></span></li>
+<li class="fix"><span class="cmd">sed -i 's|"/var/lib/widget"|"/app/data"|' config.json</span> <span class="why">— the fix</span></li>
+<li><span class="cmd">./run.sh &amp; · curl :8080/health</span> <span class="why">— <code>200 {"status":"ok"}</code> ✓</span></li>
+<li><span class="cmd">./run.sh &amp; · curl …</span> <span class="why">— confirm it survives a restart, then <code>task_complete</code></span></li>
+</ul>
+<p>The verifier then rebuilt, restarted the service fresh, curled <code>/health</code>,
+got <code>200</code>, and wrote <code>reward = 1.0</code>.</p>
+
+<h2>5 · Benchmarking many models</h2>
+<p>Nothing above changes per model except the <b>one path segment in the POST
+URL</b> (<code>/model/&lt;id&gt;/converse</code>). Swap the <code>-m</code> string and
+the same loop runs against a different model; Harbor tallies the same
+<code>usage</code> for each. The run compares six: Sonnet 5, Opus 5, Haiku 4.5,
+GLM 4.7, GLM 5, Grok 4.6 — all served by Bedrock in us-west-2. See
+<code>bench/results.md</code> for the numbers.</p>
+
+<p class="sub" style="margin-top:2rem">Source: real run <code>2026-09-06 · broken-service-task · terminus-2 · claude-sonnet-4-5</code>.
+Full task and harness in this directory's <code>README.md</code>.</p>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+<script>mermaid.initialize({startOnLoad:true, theme:"neutral", securityLevel:"strict"});</script>
+</body>
+</html>
