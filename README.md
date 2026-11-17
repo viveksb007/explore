@@ -9,6 +9,8 @@ GitHub Pages.
 
 ## Topics
 
+- [`harness-scratch/`](harness-scratch/) — a minimal agent harness from scratch:
+  one Python loop + a bash tool, sandboxed in Docker.
 - [`harbor-terminus-bedrock/`](harbor-terminus-bedrock/) — build a
   [Harbor](https://www.harborframework.com) agent-eval task and solve it with a
   real agent and benchmarking multiple models.
