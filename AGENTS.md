@@ -29,6 +29,9 @@ Not every topic needs every part. A pure explainer is just `index.html` +
   reader should be able to stop at any layer and still have learned something
   whole. Prefer visual explanation (inline SVG, step-throughs) over prose.
 - **Commits are opt-in.** Don't commit or push unless the user asks.
+- **Never commit sensitive information.** Keep personal data, secrets, and
+  credentials out of commits. Use placeholders or environment variables, keep
+  local secrets in ignored files, and review staged changes before committing.
 
 ## Language
 
@@ -60,8 +63,3 @@ Not every topic needs every part. A pure explainer is just `index.html` +
 - After adding a topic, link its explainer from the repo-root `index.html` and
   list the topic in `README.md`.
 - Cite sources in the topic's `README.md` so a claim can be traced.
-
-## Not repeated here
-
-Global ARCC governance and production-safety rules already apply to every
-session — don't duplicate them into this repo.
