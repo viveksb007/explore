@@ -14,3 +14,6 @@ GitHub Pages.
 - [`harbor-terminus-bedrock/`](harbor-terminus-bedrock/) — build a
   [Harbor](https://www.harborframework.com) agent-eval task and solve it with a
   real agent and benchmarking multiple models.
+- [`cma-acp-bridge/`](cma-acp-bridge/) — an ACP agent that fronts a Claude
+  Managed Agent, so local clients (t3code, Zed) can chat with it and approve its
+  tool calls.

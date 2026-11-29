@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CMA ↔ ACP bridge</title>
+<style>
+  :root{
+    color-scheme: light dark;
+    --bg:#ffffff; --ink:#1a1a1a; --muted:#666; --line:#c9c9c9; --panel:#f5f5f5; --code:#f0f0f0;
+    --client:#2563eb; --bridge:#7c3aed; --cma:#d97706; --ok:#059669; --bad:#dc2626; --ask:#ca8a04;
+    --clientbg:#e8f0fe; --bridgebg:#f1e9fd; --cmabg:#fdf1e0; --okbg:#e6f6ef; --badbg:#fde8e8; --askbg:#fdf6d8;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0f1115; --ink:#e7e7e7; --muted:#9aa0a6; --line:#3a3f47; --panel:#181b20; --code:#12151b;
+      --client:#7aa2ff; --bridge:#b794f6; --cma:#f0b45e; --ok:#4fd6a3; --bad:#f87171; --ask:#facc15;
+      --clientbg:#16233f; --bridgebg:#241a3a; --cmabg:#33260f; --okbg:#12312a; --badbg:#3a1616; --askbg:#33300f;
+    }
+  }
+  *{box-sizing:border-box}
+  body{font:16px/1.6 system-ui,sans-serif;max-width:56rem;margin:2.5rem auto;padding:0 1.1rem;background:var(--bg);color:var(--ink)}
+  h1{margin-bottom:.15rem;font-size:1.7rem}
+  h2{margin-top:2.4rem;border-bottom:1px solid var(--line);padding-bottom:.3rem}
+  h3{margin-top:1.6rem;font-size:1.1rem}
+  p.sub{color:var(--muted);margin-top:0}
+  .layer{color:var(--muted);font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;font-weight:600}
+  figure{margin:1rem 0} figcaption{color:var(--muted);font-size:.86rem;margin-top:.4rem}
+  svg{max-width:100%;height:auto;display:block}
+  svg text{font-family:system-ui,sans-serif;fill:var(--ink)}
+  code{background:var(--code);padding:.1em .35em;border-radius:4px;font-size:.9em}
+  pre{background:var(--code);padding:.9rem 1rem;border-radius:8px;overflow:auto;font-size:.82rem;line-height:1.45;border:1px solid var(--line)}
+  table{border-collapse:collapse;width:100%;font-size:.9rem;margin:.6rem 0}
+  th,td{border:1px solid var(--line);padding:.4rem .55rem;text-align:left;vertical-align:top}
+  th{background:var(--panel)}
+  .card{border:1px solid var(--line);border-radius:8px;padding:.8rem 1rem;background:var(--panel)}
+  .c{color:var(--client);font-weight:600} .b{color:var(--bridge);font-weight:600} .m{color:var(--cma);font-weight:600}
+  .ok{color:var(--ok);font-weight:600} .bad{color:var(--bad);font-weight:600} .ask{color:var(--ask);font-weight:600}
+  .wrap{overflow-x:auto}
+  /* step-through */
+  .steps{display:flex;gap:.5rem;align-items:center;margin:.6rem 0;flex-wrap:wrap}
+  .steps button{font:inherit;padding:.3rem .8rem;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+  .steps .count{color:var(--muted);font-size:.85rem}
+  #seq .msg{opacity:.12;transition:opacity .2s}
+  #seq .msg.on{opacity:1}
+  #seq .msg.cur text{font-weight:700}
+  #stepnote{min-height:3.2rem}
+</style>
+</head>
+<body>
+
+<h1>Talking to a Claude Managed Agent from any ACP client</h1>
+<p class="sub">A ~450-line bridge that lets a local app like t3code drive an agent
+running on Anthropic's infrastructure. The bridge passes chat and tool calls
+through, and asks you when a tool call needs approval. The code is in
+<a href="bridge/"><code>bridge/</code></a>.</p>
+
+<!-- ================= LAYER 1 ================= -->
+<h2>1 · Mental model: the agent is remote, the bridge only translates</h2>
+<p class="layer">Mental model</p>
+<p>Desktop agent apps (t3code, Zed, …) expect to <em>launch</em> an agent on your
+machine and talk to it over stdin/stdout using <b>ACP</b>, the Agent Client
+Protocol. A <b class="m">Claude Managed Agent</b> already runs elsewhere: Anthropic
+hosts both its loop (the brain) and its container (the hands). So the "agent"
+the app launches is a thin <b class="b">bridge</b>. It turns each ACP request into
+a Managed Agents API call, and each server event back into an ACP update.</p>
+
+<figure>
+<svg viewBox="0 0 860 250" role="img" aria-label="ACP client talks stdio to the bridge, which talks HTTPS and SSE to Managed Agents">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--muted)"/></marker></defs>
+  <rect x="10" y="10" width="520" height="230" rx="12" fill="none" stroke="var(--line)" stroke-dasharray="5 4"/>
+  <text x="24" y="32" font-size="13" fill="var(--muted)">your machine</text>
+  <rect x="580" y="10" width="270" height="230" rx="12" fill="none" stroke="var(--line)" stroke-dasharray="5 4"/>
+  <text x="594" y="32" font-size="13" fill="var(--muted)">Anthropic</text>
+
+  <rect x="30" y="60" width="200" height="150" rx="10" fill="var(--clientbg)" stroke="var(--client)"/>
+  <text x="130" y="88" text-anchor="middle" font-weight="700" fill="var(--client)">ACP client</text>
+  <text x="130" y="112" text-anchor="middle" font-size="13">t3code · Zed · …</text>
+  <text x="130" y="140" text-anchor="middle" font-size="12" fill="var(--muted)">chat UI · tool rows</text>
+  <text x="130" y="158" text-anchor="middle" font-size="12" fill="var(--muted)">approve / deny prompts</text>
+  <text x="130" y="176" text-anchor="middle" font-size="12" fill="var(--muted)">phone app (t3code)</text>
+
+  <rect x="300" y="60" width="210" height="150" rx="10" fill="var(--bridgebg)" stroke="var(--bridge)"/>
+  <text x="405" y="88" text-anchor="middle" font-weight="700" fill="var(--bridge)">cma-acp-bridge</text>
+  <text x="405" y="112" text-anchor="middle" font-size="13">one process per agent</text>
+  <text x="405" y="140" text-anchor="middle" font-size="12" fill="var(--muted)">no model, no tools</text>
+  <text x="405" y="158" text-anchor="middle" font-size="12" fill="var(--muted)">keeps no state on disk</text>
+  <text x="405" y="176" text-anchor="middle" font-size="12" fill="var(--muted)">just translates</text>
+
+  <rect x="600" y="50" width="230" height="80" rx="10" fill="var(--cmabg)" stroke="var(--cma)"/>
+  <text x="715" y="78" text-anchor="middle" font-weight="700" fill="var(--cma)">agent loop</text>
+  <text x="715" y="100" text-anchor="middle" font-size="12">model · system prompt</text>
+  <text x="715" y="117" text-anchor="middle" font-size="12">permission policies</text>
+  <rect x="600" y="145" width="230" height="75" rx="10" fill="var(--cmabg)" stroke="var(--cma)"/>
+  <text x="715" y="173" text-anchor="middle" font-weight="700" fill="var(--cma)">session container</text>
+  <text x="715" y="195" text-anchor="middle" font-size="12">bash · files · web · MCP</text>
+  <line x1="715" y1="130" x2="715" y2="145" stroke="var(--cma)"/>
+
+  <line x1="230" y1="120" x2="298" y2="120" stroke="var(--muted)" marker-end="url(#ar)"/>
+  <line x1="300" y1="150" x2="232" y2="150" stroke="var(--muted)" marker-end="url(#ar)"/>
+  <text x="265" y="110" text-anchor="middle" font-size="11" fill="var(--muted)">stdin</text>
+  <text x="265" y="168" text-anchor="middle" font-size="11" fill="var(--muted)">stdout</text>
+  <line x1="510" y1="100" x2="598" y2="90" stroke="var(--muted)" marker-end="url(#ar)"/>
+  <line x1="598" y1="170" x2="512" y2="160" stroke="var(--muted)" marker-end="url(#ar)"/>
+  <text x="553" y="84" text-anchor="middle" font-size="11" fill="var(--muted)">POST events</text>
+  <text x="553" y="185" text-anchor="middle" font-size="11" fill="var(--muted)">SSE stream</text>
+</svg>
+<figcaption>Every box on the left holds no agent logic. The model, the tools,
+and the decision about whether a tool call may run all live on the right.</figcaption>
+</figure>
+
+<div class="card">Things to keep in mind from this layer:
+<ul style="margin:.3rem 0 0">
+<li><b>The workspace is remote.</b> The agent edits files in <em>its</em> container,
+not in your project folder. A client's diff, git, and terminal panels show your
+local folder, so they won't show the agent's work.</li>
+<li><b>Approvals are real.</b> When the server pauses a tool call, nothing runs
+until you answer. The bridge passes your answer through; it never decides for you.</li>
+<li><b>One bridge process fronts one agent.</b> To use several agents, add the
+bridge several times with a different <code>CMA_AGENT_ID</code> each time. Each
+agent then shows up as its own provider.</li>
+</ul></div>
+
+<!-- ================= LAYER 2 ================= -->
+<h2>2 · Mechanism: one turn, and the three permission policies</h2>
+<p class="layer">Mechanism</p>
+
+<h3>A turn, step by step</h3>
+<p>One ACP <code>session/prompt</code> becomes one Managed Agents
+<code>user.message</code>. The bridge keeps reading the server's event stream
+until the session goes idle for a reason other than "waiting on you". Step
+through it:</p>
+
+<div class="steps"><button id="prev">◀ prev</button><button id="next">next ▶</button><span class="count" id="count"></span></div>
+<div class="wrap">
+<svg id="seq" viewBox="0 0 860 560" role="img" aria-label="Sequence of one turn with a paused tool call">
+  <defs><marker id="sa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--ink)"/></marker></defs>
+  <text x="110" y="24" text-anchor="middle" font-weight="700" fill="var(--client)">ACP client</text>
+  <text x="430" y="24" text-anchor="middle" font-weight="700" fill="var(--bridge)">bridge</text>
+  <text x="750" y="24" text-anchor="middle" font-weight="700" fill="var(--cma)">Managed Agents</text>
+  <line x1="110" y1="34" x2="110" y2="550" stroke="var(--client)" stroke-dasharray="3 4"/>
+  <line x1="430" y1="34" x2="430" y2="550" stroke="var(--bridge)" stroke-dasharray="3 4"/>
+  <line x1="750" y1="34" x2="750" y2="550" stroke="var(--cma)" stroke-dasharray="3 4"/>
+</svg>
+</div>
+<p id="stepnote" class="card"></p>
+
+<h3>Three policies, one switch</h3>
+<p>Each agent sets a <b>permission policy</b> per tool: <code>always_allow</code>,
+<code>always_ask</code>, or <code>auto</code>. The bridge never needs to know which
+one is configured. Every <code>agent.tool_use</code> event carries the
+<em>result</em> of the check, in <code>evaluated_permission</code>, and the bridge
+acts on that single field:</p>
+
+<figure>
+<svg viewBox="0 0 860 300" role="img" aria-label="Policy to evaluated_permission to bridge action">
+  <defs><marker id="pa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--muted)"/></marker></defs>
+  <text x="95" y="22" text-anchor="middle" font-size="12" fill="var(--muted)">policy on the agent</text>
+  <text x="430" y="22" text-anchor="middle" font-size="12" fill="var(--muted)">evaluated_permission</text>
+  <text x="725" y="22" text-anchor="middle" font-size="12" fill="var(--muted)">what the client sees</text>
+
+  <rect x="10" y="40" width="170" height="44" rx="8" fill="var(--panel)" stroke="var(--line)"/><text x="95" y="67" text-anchor="middle" font-family="ui-monospace,monospace" font-size="13">always_allow</text>
+  <rect x="10" y="128" width="170" height="44" rx="8" fill="var(--panel)" stroke="var(--line)"/><text x="95" y="155" text-anchor="middle" font-family="ui-monospace,monospace" font-size="13">auto</text>
+  <rect x="10" y="216" width="170" height="44" rx="8" fill="var(--panel)" stroke="var(--line)"/><text x="95" y="243" text-anchor="middle" font-family="ui-monospace,monospace" font-size="13">always_ask</text>
+
+  <rect x="360" y="40" width="140" height="44" rx="8" fill="var(--okbg)" stroke="var(--ok)"/><text x="430" y="67" text-anchor="middle" font-weight="700" fill="var(--ok)">allow</text>
+  <rect x="360" y="128" width="140" height="44" rx="8" fill="var(--badbg)" stroke="var(--bad)"/><text x="430" y="155" text-anchor="middle" font-weight="700" fill="var(--bad)">deny</text>
+  <rect x="360" y="216" width="140" height="44" rx="8" fill="var(--askbg)" stroke="var(--ask)"/><text x="430" y="243" text-anchor="middle" font-weight="700" fill="var(--ask)">ask</text>
+
+  <line x1="180" y1="62" x2="358" y2="62" stroke="var(--muted)" marker-end="url(#pa)"/>
+  <line x1="180" y1="146" x2="358" y2="70" stroke="var(--muted)" marker-end="url(#pa)"/>
+  <text x="250" y="96" font-size="11" fill="var(--muted)">judged safe</text>
+  <line x1="180" y1="150" x2="358" y2="150" stroke="var(--muted)" marker-end="url(#pa)"/>
+  <text x="250" y="143" font-size="11" fill="var(--muted)">high_risk</text>
+  <line x1="180" y1="156" x2="358" y2="230" stroke="var(--muted)" marker-end="url(#pa)"/>
+  <text x="235" y="205" font-size="11" fill="var(--muted)">indeterminate</text>
+  <line x1="180" y1="238" x2="358" y2="238" stroke="var(--muted)" marker-end="url(#pa)"/>
+
+  <line x1="500" y1="62" x2="588" y2="62" stroke="var(--muted)" marker-end="url(#pa)"/>
+  <line x1="500" y1="150" x2="588" y2="150" stroke="var(--muted)" marker-end="url(#pa)"/>
+  <line x1="500" y1="238" x2="588" y2="238" stroke="var(--muted)" marker-end="url(#pa)"/>
+  <text x="595" y="58" font-size="13">tool row → <tspan fill="var(--ok)" font-weight="700">runs</tspan>, no prompt</text>
+  <text x="595" y="76" font-size="11" fill="var(--muted)">already executing on the server</text>
+  <text x="595" y="146" font-size="13">tool row → <tspan fill="var(--bad)" font-weight="700">failed</tspan>, no prompt</text>
+  <text x="595" y="164" font-size="11" fill="var(--muted)">server refused; client can't override</text>
+  <text x="595" y="234" font-size="13"><tspan fill="var(--ask)" font-weight="700">Allow / Deny</tspan> prompt</text>
+  <text x="595" y="252" font-size="11" fill="var(--muted)">session paused until you answer</text>
+</svg>
+<figcaption>The <code>auto</code> policy can produce any of the three outcomes,
+and two calls to the same tool can come out differently. Only <span class="ask">ask</span>
+involves the client; for the other two, the bridge only reports what happened.</figcaption>
+</figure>
+
+<table>
+<tr><th>Outcome</th><th>Bridge sends to the client</th><th>Bridge sends to the server</th></tr>
+<tr><td class="ok">allow</td><td><code>tool_call</code> (in_progress), later <code>tool_call_update</code> (completed / failed)</td><td>nothing</td></tr>
+<tr><td class="bad">deny</td><td><code>tool_call</code> (failed) with a note on why the policy refused it</td><td>nothing. A confirmation here is rejected with HTTP 400.</td></tr>
+<tr><td class="ask">ask</td><td><code>session/request_permission</code> with <em>Allow</em> (allow_once) and <em>Deny</em> (reject_once)</td><td><code>user.tool_confirmation</code> with <code>result: allow|deny</code>, plus a <code>deny_message</code> on deny</td></tr>
+</table>
+<p>The prompt offers no "always allow" option. The server only accepts one
+decision per call, and an "always" that the bridge remembered on its own would be
+a weaker check than the server's policy. To stop being asked, change the
+agent's policy instead.</p>
+
+<!-- ================= LAYER 3 ================= -->
+<h2>3 · Wire detail: the full mapping and the edge cases</h2>
+<p class="layer">Wire / API detail</p>
+
+<h3>Method and event mapping</h3>
+<table>
+<tr><th>ACP (client ↔ bridge)</th><th>Managed Agents (bridge ↔ Anthropic)</th></tr>
+<tr><td><code>initialize</code></td><td><code>GET /v1/agents/{id}</code>, used only for the display name</td></tr>
+<tr><td><code>session/new</code></td><td><code>POST /v1/sessions</code> {agent, environment_id, vault_ids, metadata.acp_cwd}. <b>The ACP session id is the <code>sesn_…</code> id.</b></td></tr>
+<tr><td><code>session/list</code></td><td><code>GET /v1/sessions?agent_id=…</code>, filtered by <code>metadata.acp_cwd</code></td></tr>
+<tr><td><code>session/load</code></td><td><code>GET /v1/sessions/{id}/events</code>, replayed as user/agent chunks and tool rows</td></tr>
+<tr><td><code>session/prompt</code></td><td>open <code>…/events/stream?event_deltas[]=agent.message</code>, <em>then</em> <code>POST …/events</code> <code>user.message</code></td></tr>
+<tr><td><code>agent_message_chunk</code></td><td><code>event_delta</code> previews, then the buffered <code>agent.message</code> (only the part the previews missed is forwarded)</td></tr>
+<tr><td><code>tool_call</code> / <code>tool_call_update</code></td><td><code>agent.tool_use</code> · <code>agent.mcp_tool_use</code> · <code>agent.custom_tool_use</code> / <code>agent.tool_result</code> · <code>agent.mcp_tool_result</code></td></tr>
+<tr><td><code>session/request_permission</code></td><td>a tool-use event with <code>evaluated_permission: "ask"</code> → <code>user.tool_confirmation</code></td></tr>
+<tr><td><code>agent_thought_chunk</code></td><td><code>session.error</code> (shown inline, e.g. "retrying")</td></tr>
+<tr><td><code>session/cancel</code></td><td><code>user.interrupt</code></td></tr>
+<tr><td>stopReason <code>end_turn</code> · <code>refusal</code> · <code>max_turn_requests</code> · <code>cancelled</code></td><td>idle with <code>stop_reason</code> <code>end_turn</code> · <code>refusal</code> · <code>budget_reached</code> · (after interrupt). <code>retries_exhausted</code> and <code>terminated</code> become JSON-RPC errors.</td></tr>
+</table>
+
+<h3>What a paused call looks like on the wire</h3>
+<pre>← SSE   {"type":"agent.tool_use","id":"sevt_01pq…","name":"bash",
+         "input":{"command":"rm -rf /workspace/tmp"},
+         "evaluated_permission":"ask","evaluation":{"type":"always_ask"}}
+← SSE   {"type":"session.status_idle","stop_reason":{"type":"requires_action",…}}
+
+→ ACP   {"method":"session/request_permission","params":{"sessionId":"sesn_…",
+         "toolCall":{"toolCallId":"sevt_01pq…","title":"bash: rm -rf /workspace/tmp",
+                     "kind":"execute","status":"pending"},
+         "options":[{"optionId":"allow","kind":"allow_once"},{"optionId":"deny","kind":"reject_once"}]}}
+← ACP   {"result":{"outcome":{"outcome":"selected","optionId":"deny"}}}
+
+→ POST  {"events":[{"type":"user.tool_confirmation","tool_use_id":"sevt_01pq…",
+         "result":"deny","deny_message":"The user denied this tool call."}]}</pre>
+<p><code>tool_use_id</code> is the <b>event id</b> (<code>sevt_…</code>), not a
+<code>toolu_…</code> id. The bridge reuses that event id as the ACP
+<code>toolCallId</code>, so it is the same id on both sides.</p>
+
+<h3>Edge cases the bridge handles</h3>
+<table>
+<tr><th>Trap</th><th>What goes wrong</th><th>What the bridge does</th></tr>
+<tr><td>Stream after send</td><td>The SSE stream has no replay, so a fast agent's first events are lost.</td><td>Open the stream first, then <code>POST</code> the message.</td></tr>
+<tr><td>Stale idle</td><td>An idle event from the previous turn can end this turn early.</td><td>Ignore idle until our own <code>user.message</code> echo arrives with <code>processed_at</code> set.</td></tr>
+<tr><td>Transient idle</td><td>The session goes idle while it waits on a confirmation.</td><td>An idle with <code>requires_action</code> never ends the turn.</td></tr>
+<tr><td>Dropped stream</td><td>Events sent during the gap are gone from the stream.</td><td>Reconnect (5 tries, backoff), replay history after our message, dedupe by event id. <code>user.*</code> events are keyed on processed-ness too, because each one legitimately appears twice.</td></tr>
+<tr><td>Preview vs final text</td><td>Previews are best-effort and their tail can be shed under load.</td><td>Track the text streamed per (event id, block). When the buffered <code>agent.message</code> arrives, send only the missing suffix.</td></tr>
+<tr><td>Cancel during a prompt</td><td>While the session waits on a call, it accepts only the confirmation.</td><td>Deny the open call with "The user cancelled the turn.", then send <code>user.interrupt</code>, then return <code>cancelled</code>.</td></tr>
+<tr><td>Bridge restarted mid-ask</td><td>A <code>user.message</code> is rejected with HTTP 400 while a call still waits.</td><td>On <code>session/load</code>, collect calls that were asked but never answered, and deny them ("superseded") before the next prompt.</td></tr>
+<tr><td>Open rows after a stop</td><td>Tool rows are left spinning forever.</td><td>When a turn ends, mark every unfinished tool call <code>failed</code>.</td></tr>
+<tr><td>Custom tools</td><td>The session waits for a <code>user.custom_tool_result</code>.</td><td>Reply with an error result (<code>is_error</code>). This is the hook for running tools on your own machine later.</td></tr>
+<tr><td>Client MCP servers</td><td>t3code passes its local stdio MCP server in <code>session/new</code>.</td><td>Ignored and logged: the remote container can't reach it.</td></tr>
+</table>
+
+<h2>Run it</h2>
+<pre>cd cma-acp-bridge/bridge && npm install
+npm test                                   # e2e vs a fake Managed Agents server (all 3 policies)
+node --env-file=../../.env test/live.ts    # live smoke test against your agent</pre>
+<p>In t3code: <b>Settings → Providers → Add provider → Show more → Local ACP command</b>.
+Set the executable to <code>node</code>, add one argument, the absolute path to
+<code>bridge/src/bridge.ts</code>, and set these environment overrides:
+<code>ANTHROPIC_API_KEY</code>, <code>CMA_AGENT_ID</code>, <code>CMA_ENVIRONMENT_ID</code>.
+Sources and test results are in the <a href="README.md">README</a>.</p>
+
+<script>
+// Step-through for layer 2. Each step: [from, to, label, note, color]
+const X = {c:110, b:430, m:750};
+const steps = [
+  ["c","b","session/prompt \"clean up tmp\"", "The client sends one prompt. The bridge holds this request open until the turn ends.", "client"],
+  ["b","m","GET …/events/stream", "Stream first. The SSE stream only delivers events from the moment it opens, so the bridge opens it before sending anything.", "bridge"],
+  ["b","m","POST user.message", "Now send the message. The response returns its event id, which the bridge uses to recognize the echo.", "bridge"],
+  ["m","b","user.message (processed_at set)", "The echo with processed_at set means the agent has started on our message. Only after this does an idle event count as the end of the turn.", "cma"],
+  ["m","b","event_start / event_delta …", "Live text previews. Each delta is forwarded right away as agent_message_chunk.", "cma"],
+  ["b","c","agent_message_chunk ×n", "The client renders the text as it streams.", "bridge"],
+  ["m","b","agent.tool_use  evaluated_permission=ask", "The agent wants to run bash. The policy (always_ask, or auto that couldn't decide) says ask, so the server pauses: idle with requires_action.", "cma"],
+  ["b","c","session/request_permission", "The bridge shows the tool row, then asks with two options: Allow or Deny.", "bridge"],
+  ["c","b","outcome: allow", "You click Allow in t3code, or on your phone.", "client"],
+  ["b","m","POST user.tool_confirmation allow", "The confirmation refers to the tool-use event id (sevt_…). The session resumes.", "bridge"],
+  ["m","b","agent.tool_result · agent.message", "The tool runs in the remote container and the result streams back. The buffered agent.message settles the preview text: only the missing suffix is sent on.", "cma"],
+  ["b","c","tool_call_update completed · chunks", "The tool row turns green and the final text completes.", "bridge"],
+  ["m","b","session.status_idle end_turn", "Idle with a stop reason other than requires_action, after our message was processed, means the turn is done.", "cma"],
+  ["b","c","→ { stopReason: \"end_turn\" }", "The original session/prompt request returns. The client can send the next prompt.", "bridge"],
+];
+const svg = document.getElementById("seq"), NS = "http://www.w3.org/2000/svg";
+steps.forEach((s, i) => {
+  const y = 60 + i * 35, x1 = X[s[0]], x2 = X[s[1]];
+  const g = document.createElementNS(NS, "g"); g.setAttribute("class", "msg");
+  const l = document.createElementNS(NS, "line");
+  Object.entries({x1, y1:y, x2: x2 + (x2 > x1 ? -4 : 4), y2:y, stroke:`var(--${s[4]})`, "stroke-width":2, "marker-end":"url(#sa)"}).forEach(([k,v]) => l.setAttribute(k, v));
+  const t = document.createElementNS(NS, "text");
+  Object.entries({x:(x1+x2)/2, y:y-6, "text-anchor":"middle", "font-size":12, "font-family":"ui-monospace,monospace"}).forEach(([k,v]) => t.setAttribute(k, v));
+  t.textContent = s[2];
+  g.append(l, t); svg.append(g);
+});
+let cur = 0;
+function render(){
+  [...svg.querySelectorAll(".msg")].forEach((g, i) => { g.classList.toggle("on", i <= cur); g.classList.toggle("cur", i === cur); });
+  document.getElementById("stepnote").textContent = steps[cur][3];
+  document.getElementById("count").textContent = `step ${cur+1} / ${steps.length}`;
+}
+document.getElementById("next").onclick = () => { cur = Math.min(cur+1, steps.length-1); render(); };
+document.getElementById("prev").onclick = () => { cur = Math.max(cur-1, 0); render(); };
+render();
+</script>
+</body>
+</html>
