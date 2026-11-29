@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Build an agent harness from one Python loop and a bash tool. Follow the messages, tool results, and Docker sandbox.">
+<title>An agent harness from scratch — explore</title>
+<style>
+  .mermaid-card { overflow-x: auto; padding: 1rem; border: 1px solid var(--line); }
+  .mermaid-card svg { display: block; width: 100%; min-width: 36rem; height: auto; }
+  .file-list { padding-left: 1.25rem; }
+  .file-list li { margin-bottom: .75rem; }
+  th, td { border: 1px solid var(--line); text-align: left; vertical-align: top; }
+</style>
+<script src="../theme.js"></script>
+<link rel="stylesheet" href="../theme.css">
+</head>
+<body>
+<a class="skip-link" href="#main-content">Skip to content</a>
+<header class="site-header">
+  <div class="site-bar">
+    <a class="site-brand" href="../index.html" aria-label="explore home">~/explore</a>
+    <nav class="site-nav" aria-label="Main navigation">
+      <a href="../index.html">Home</a>
+      <a href="../index.html#topics">Topics</a>
+      <a href="https://github.com/viveksb007/explore">Source</a>
+    </nav>
+    <button class="theme-toggle" type="button" data-theme-toggle aria-label="Toggle dark theme" aria-pressed="false" hidden>
+      <svg class="theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+      <svg class="theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14A8.5 8.5 0 0 1 10 3.5 8.5 8.5 0 1 0 20.5 14Z"/></svg>
+    </button>
+  </div>
+</header>
+<main class="page-main article-main" id="main-content" tabindex="-1">
+<p class="article-kicker">Agents / Fundamentals</p>
+<h1>An agent harness from scratch</h1>
+<p class="sub">One Python file, one loop, one tool. Follow how a model asks to run
+bash, how the harness returns the result, and where the Docker sandbox fits.
+The runnable implementation is in <a href="agent.py"><code>agent.py</code></a>.</p>
+
+<nav class="card" aria-label="On this page">
+  <a href="#mental-model">Mental model</a> ·
+  <a href="#mechanism">The tool loop</a> ·
+  <a href="#sandbox">The sandbox</a> ·
+  <a href="#run">Run it</a>
+</nav>
+
+<p class="layer">Layer 1 · Mental model</p>
+<h2 id="mental-model">The model asks; the harness executes</h2>
+<p>The model produces text or a request to use a tool. The harness is the Python
+program around it: it stores the conversation, calls the model, executes bash
+commands, and sends their output back. The next model call can use that output
+to choose another command or finish its reply.</p>
+
+<figure>
+<div class="mermaid-card" role="region" tabindex="0" aria-label="Agent loop diagram; scroll horizontally on narrow screens">
+<pre class="mermaid">
+flowchart TD
+  accTitle: The agent's model and tool loop
+  accDescr: The conversation is sent to the model. A tool request runs bash and returns its result to the conversation. Otherwise the reply is printed and the harness waits for the next prompt.
+
+  HISTORY["Conversation: prompt + history"] --> MODEL["Call the model"]
+  MODEL -->|tool_use| BASH["Run bash inside the sandbox"]
+  BASH -->|tool_result + call ID| HISTORY
+  MODEL -->|no tool request| REPLY["Print reply"]
+  REPLY -->|next input| HISTORY
+</pre>
+</div>
+<figcaption>Tool output becomes another message. The same model → tool → result
+cycle repeats until the model stops requesting tools.</figcaption>
+</figure>
+
+<p class="layer">Layer 2 · Mechanism</p>
+<h2 id="mechanism">A conversation with two loops</h2>
+<ol>
+  <li>The outer loop reads your prompt and appends a user message.</li>
+  <li>The inner loop calls the Anthropic Messages API with the full history,
+  system prompt, and bash tool definition.</li>
+  <li>The harness appends the complete assistant response, including thinking
+  blocks, and prints its text and tool calls.</li>
+  <li>If the stop reason is <code>tool_use</code>, it runs each requested command
+  in order and collects the outputs.</li>
+  <li>All tool results go into one user message. The inner loop calls the model
+  again. A response without a tool-use stop reason returns to the input prompt.</li>
+</ol>
+<div class="card">The history is append-only for the lifetime of the process.
+The harness passes model response blocks back unchanged so that tool calls,
+results, and thinking blocks retain their original structure.</div>
+
+<h2 id="sandbox">Where commands run</h2>
+<p><a href="run.sh"><code>run.sh</code></a> builds the image from the
+<a href="Dockerfile">Dockerfile</a> and launches the harness inside Docker.
+Every bash subprocess runs in that container too.</p>
+<table>
+  <thead><tr><th>Boundary</th><th>What the runner configures</th></tr></thead>
+  <tbody>
+    <tr><td>Host files</td><td>This topic directory is mounted read/write at <code>/work</code>.
+    Changes there persist on the host.</td></tr>
+    <tr><td>Container filesystem</td><td>The root filesystem is read-only;
+    <code>/tmp</code> is writable temporary memory-backed storage.</td></tr>
+    <tr><td>Process privileges</td><td>Your UID/GID, all Linux capabilities dropped,
+    and <code>no-new-privileges</code>.</td></tr>
+    <tr><td>Resources</td><td>1 GiB memory, one CPU, and a 256-process limit.</td></tr>
+    <tr><td>Network and credentials</td><td>Network access stays enabled for API calls.
+    The API key is available in the container environment.</td></tr>
+  </tbody>
+</table>
+<p>The sandbox limits which host files commands can access. It does not hide the
+API key from the agent: a bash command can read the container's environment.
+Running <code>uv run agent.py</code> directly executes commands on the host.</p>
+
+<p class="layer">Layer 3 · Code detail</p>
+<h2>The tool result closes the loop</h2>
+<p>The tool definition is <code>{"type": "bash_20250124", "name": "bash"}</code>.
+It is an Anthropic-defined tool, so this program supplies no custom
+<code>input_schema</code>. After executing a requested command, the harness
+constructs a result with the same tool-call ID:</p>
+<pre><code>results.append({
+    "type": "tool_result",
+    "tool_use_id": block.id,
+    "content": out,
+    "is_error": is_err,
+})
+messages.append({"role": "user", "content": results})</code></pre>
+<p>That ID connects the output to the model's request. See
+<a href="agent.py"><code>run_bash()</code> and <code>agent_loop()</code></a>
+for the complete implementation.</p>
+<ul>
+  <li><strong>Fresh shell each time.</strong> Every command uses
+  <code>bash -c</code>. Shell state such as <code>cd</code> does not survive
+  between tool calls; filesystem changes do.</li>
+  <li><strong>Bounded output.</strong> Commands have a 120-second timeout.
+  The harness combines stdout and stderr and keeps the last 20,000 characters.</li>
+  <li><strong>Errors are observable.</strong> A nonzero exit code is included in
+  the returned text. A timeout sets the tool result's <code>is_error</code> flag.</li>
+  <li><strong>Restart is a stub.</strong> A request containing
+  <code>{"restart": true}</code> returns “bash restarted”; there is no persistent
+  shell process to reset.</li>
+  <li><strong>Fallback configuration.</strong> This sample requests
+  <code>fallbacks="default"</code> with the
+  <code>server-side-fallback-2026-07-01</code> API beta. The model and API
+  options are configured in <code>agent.py</code>.</li>
+</ul>
+
+<h2 id="run">Run it</h2>
+<p>From the repository root, with Docker installed and an Anthropic API key:</p>
+<pre><code>cd harness-scratch
+# Put ANTHROPIC_API_KEY=your-key in .env.
+./run.sh</code></pre>
+<p>Enter a prompt at <code>&gt;</code>. The terminal shows text, tool calls,
+results, and token counts. Press Ctrl-D at the input prompt to exit.</p>
+<p>To run directly on the host instead, use <code>uv run agent.py</code> from
+this topic directory. The <a href="README.md">README</a> contains the original
+run notes and reference links.</p>
+
+<h2>Files and references</h2>
+<ul class="file-list">
+  <li><a href="agent.py">agent.py</a> — the model calls, history, tool execution,
+  and terminal output.</li>
+  <li><a href="run.sh">run.sh</a> and <a href="Dockerfile">Dockerfile</a> — the
+  container and the sandbox settings described above.</li>
+  <li><a href="README.md">README.md</a> — notes and API documentation references.</li>
+</ul>
+</main>
+<footer class="site-footer">
+  <p>/* Learn by building. · <a href="https://github.com/viveksb007/explore">Site source</a> · Inspired by <a href="https://github.com/oddship/doordarshan-zola">Doordarshan</a> */</p>
+</footer>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+<script>
+  if (window.mermaid) {
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: 'neutral',
+      securityLevel: 'strict',
+      fontFamily: '"IBM Plex Mono", monospace'
+    });
+  }
+</script>
+</body>
+</html>

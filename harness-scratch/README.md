@@ -2,6 +2,10 @@
 
 An agent harness built from scratch: one Python file, one loop, one tool (`bash`).
 
+**Browser explainer:** [`index.html`](index.html) — the mental model, tool-call
+loop, and sandbox, using the shared site theme. Open it directly or visit
+`/explore/harness-scratch/` on GitHub Pages.
+
 ```
 user input ──► LLM ──► tool_use? ──yes──► run bash ──► tool_result ──┐
    ▲                      │                                          │
@@ -40,4 +44,5 @@ uv run agent.py                               # or directly on the host (command
 
 ## References
 
+- Implementation: [`agent.py`](agent.py), [`run.sh`](run.sh), and [`Dockerfile`](Dockerfile).
 - Tool use / bash tool: https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview
