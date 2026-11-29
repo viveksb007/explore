@@ -5,19 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CMA ↔ ACP bridge</title>
 <style>
-  :root{
-    color-scheme: light dark;
-    --bg:#ffffff; --ink:#1a1a1a; --muted:#666; --line:#c9c9c9; --panel:#f5f5f5; --code:#f0f0f0;
-    --client:#2563eb; --bridge:#7c3aed; --cma:#d97706; --ok:#059669; --bad:#dc2626; --ask:#ca8a04;
-    --clientbg:#e8f0fe; --bridgebg:#f1e9fd; --cmabg:#fdf1e0; --okbg:#e6f6ef; --badbg:#fde8e8; --askbg:#fdf6d8;
-  }
-  @media (prefers-color-scheme: dark){
-    :root{
-      --bg:#0f1115; --ink:#e7e7e7; --muted:#9aa0a6; --line:#3a3f47; --panel:#181b20; --code:#12151b;
-      --client:#7aa2ff; --bridge:#b794f6; --cma:#f0b45e; --ok:#4fd6a3; --bad:#f87171; --ask:#facc15;
-      --clientbg:#16233f; --bridgebg:#241a3a; --cmabg:#33260f; --okbg:#12312a; --badbg:#3a1616; --askbg:#33300f;
-    }
-  }
   *{box-sizing:border-box}
   body{font:16px/1.6 system-ui,sans-serif;max-width:56rem;margin:2.5rem auto;padding:0 1.1rem;background:var(--bg);color:var(--ink)}
   h1{margin-bottom:.15rem;font-size:1.7rem}
@@ -46,8 +33,27 @@
   #seq .msg.cur text{font-weight:700}
   #stepnote{min-height:3.2rem}
 </style>
+<script src="../theme.js"></script>
+<link rel="stylesheet" href="../theme.css">
 </head>
 <body>
+<a class="skip-link" href="#main-content">Skip to content</a>
+<header class="site-header">
+  <div class="site-bar">
+    <a class="site-brand" href="../index.html" aria-label="explore home">~/explore</a>
+    <nav class="site-nav" aria-label="Main navigation">
+      <a href="../index.html">Home</a>
+      <a href="../index.html#topics">Topics</a>
+      <a href="https://github.com/viveksb007/explore">Source</a>
+    </nav>
+    <button class="theme-toggle" type="button" data-theme-toggle aria-label="Toggle dark theme" aria-pressed="false" hidden>
+      <svg class="theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+      <svg class="theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14A8.5 8.5 0 0 1 10 3.5 8.5 8.5 0 1 0 20.5 14Z"/></svg>
+    </button>
+  </div>
+</header>
+<main class="page-main article-main" id="main-content" tabindex="-1">
+<p class="article-kicker">Agents / Protocols</p>
 
 <h1>Talking to a Claude Managed Agent from any ACP client</h1>
 <p class="sub">A ~450-line bridge that lets a local app like t3code drive an agent
@@ -305,5 +311,9 @@ document.getElementById("next").onclick = () => { cur = Math.min(cur+1, steps.le
 document.getElementById("prev").onclick = () => { cur = Math.max(cur-1, 0); render(); };
 render();
 </script>
+</main>
+<footer class="site-footer">
+  <p>/* Learn by building. · <a href="https://github.com/viveksb007/explore">Site source</a> · Inspired by <a href="https://github.com/oddship/doordarshan-zola">Doordarshan</a> */</p>
+</footer>
 </body>
 </html>

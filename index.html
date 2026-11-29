@@ -3,31 +3,74 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Hands-on experiments and layered visual explainers on agents, infrastructure, and systems.">
   <title>explore — learning artifacts</title>
-  <style>
-    :root { color-scheme: light dark; }
-    body { font: 16px/1.6 system-ui, sans-serif; max-width: 42rem; margin: 3rem auto; padding: 0 1rem; }
-    h1 { margin-bottom: .25rem; }
-    p.sub { color: gray; margin-top: 0; }
-    ul { padding-left: 1.2rem; }
-    li { margin: .4rem 0; }
-    code { background: color-mix(in srgb, currentColor 12%, transparent); padding: .1em .3em; border-radius: 4px; }
-  </style>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="theme.css">
 </head>
 <body>
-  <h1>explore</h1>
-  <p class="sub">Layered explainers and experiments.</p>
+<a class="skip-link" href="#main-content">Skip to content</a>
+<header class="site-header">
+  <div class="site-bar">
+    <a class="site-brand" href="index.html" aria-label="explore home">~/explore</a>
+    <nav class="site-nav" aria-label="Main navigation">
+      <a href="index.html" aria-current="page">Home</a>
+      <a href="index.html#topics">Topics</a>
+      <a href="https://github.com/viveksb007/explore">Source</a>
+    </nav>
+    <button class="theme-toggle" type="button" data-theme-toggle aria-label="Toggle dark theme" aria-pressed="false" hidden>
+      <svg class="theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+      <svg class="theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14A8.5 8.5 0 0 1 10 3.5 8.5 8.5 0 1 0 20.5 14Z"/></svg>
+    </button>
+  </div>
+</header>
+<main class="page-main home-main" id="main-content" tabindex="-1">
+  <section class="hero" aria-labelledby="hero-title">
+    <h1 id="hero-title">explore</h1>
+    <p>Take things apart. Build them back.<br>Understand what happens underneath.</p>
+    <div class="ornament" aria-hidden="true">✦</div>
+    <nav class="hero-links" aria-label="Explore this project">
+      <a class="retro-link" href="#topics">Browse topics</a>
+      <a class="retro-link" href="https://github.com/viveksb007/explore">View source</a>
+    </nav>
+  </section>
 
-  <h2>Explainers</h2>
-  <ul id="explainers">
-    <li><a href="harness-scratch/README.md">harness-scratch</a> —
-      a minimal agent loop (Python + bash tool) built from scratch.</li>
-    <li><a href="harbor-terminus-bedrock/">Harbor + terminus-2 + Bedrock</a> —
-      how Harbor runs an agent task in a container, with real Bedrock calls shown.</li>
-    <li><a href="cma-acp-bridge/">CMA ↔ ACP bridge</a> —
-      drive a remote Claude Managed Agent from t3code/Zed via an ACP bridge; how the three permission policies surface.</li>
-    <li><a href="ott-media-pipeline/">OTT media pipeline</a> —
-      how Netflix ingests, stores (S3), chunk-encodes and distributes huge video files, with S3 examples.</li>
-  </ul>
+  <section id="topics" aria-labelledby="topics-title">
+    <h2 class="section-heading" id="topics-title">/* Experiments &amp; explainers */</h2>
+    <ul class="topic-list" id="explainers">
+      <li>
+        <div class="topic-heading">
+          <h3><a href="harness-scratch/README.md">An agent harness from scratch</a></h3>
+          <span class="topic-kind">experiment</span>
+        </div>
+        <p>One Python loop, one bash tool, and a Docker sandbox. The smallest useful look inside an agent.</p>
+      </li>
+      <li>
+        <div class="topic-heading">
+          <h3><a href="harbor-terminus-bedrock/">Harbor + terminus-2 + Bedrock</a></h3>
+          <span class="topic-kind">explainer + code</span>
+        </div>
+        <p>Build an evaluation task, watch a real agent solve it, and compare models. Follow the calls all the way to Bedrock.</p>
+      </li>
+      <li>
+        <div class="topic-heading">
+          <h3><a href="cma-acp-bridge/">CMA ↔ ACP bridge</a></h3>
+          <span class="topic-kind">explainer + code</span>
+        </div>
+        <p>Connect a local ACP client to a remote Claude Managed Agent. Step through a turn and see how tool approvals cross the bridge.</p>
+      </li>
+      <li>
+        <div class="topic-heading">
+          <h3><a href="ott-media-pipeline/">The OTT media pipeline</a></h3>
+          <span class="topic-kind">explainer</span>
+        </div>
+        <p>From a camera card to your TV: how Netflix ingests, stores, encodes, and distributes huge files, with S3 examples.</p>
+      </li>
+    </ul>
+  </section>
+</main>
+<footer class="site-footer">
+  <p>/* Learn by building. · <a href="https://github.com/viveksb007/explore">Site source</a> · Inspired by <a href="https://github.com/oddship/doordarshan-zola">Doordarshan</a> */</p>
+</footer>
 </body>
 </html>

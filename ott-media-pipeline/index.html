@@ -5,30 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OTT Media Pipeline</title>
 <style>
-  :root{
-    color-scheme: light dark;
-    --bg:#ffffff; --ink:#1a1a1a; --muted:#666; --line:#c9c9c9; --panel:#f5f5f5; --code:#f0f0f0;
-    --prod:#b45309; --prodbg:#fdf1e0;
-    --aws:#2563eb;  --awsbg:#e8f0fe;
-    --proc:#7c3aed; --procbg:#f1e9fd;
-    --cdn:#059669;  --cdnbg:#e6f6ef;
-    --warn:#be123c;
-  }
-  @media (prefers-color-scheme: dark){
-    :root:not([data-theme="light"]){
-      --bg:#0f1115; --ink:#e7e7e7; --muted:#9aa0a6; --line:#3a3f47; --panel:#181b20; --code:#12151b;
-      --prod:#f0b45e; --prodbg:#33260f;
-      --aws:#7aa2ff;  --awsbg:#16233f;
-      --proc:#b794f6; --procbg:#241a3a;
-      --cdn:#4fd6a3;  --cdnbg:#12312a;
-      --warn:#fb7185;
-    }
-  }
-  :root[data-theme="dark"]{
-    --bg:#0f1115; --ink:#e7e7e7; --muted:#9aa0a6; --line:#3a3f47; --panel:#181b20; --code:#12151b;
-    --prod:#f0b45e; --prodbg:#33260f; --aws:#7aa2ff; --awsbg:#16233f;
-    --proc:#b794f6; --procbg:#241a3a; --cdn:#4fd6a3; --cdnbg:#12312a; --warn:#fb7185;
-  }
   *{box-sizing:border-box}
   body{font:16px/1.6 system-ui,sans-serif;max-width:58rem;margin:2.5rem auto;padding:0 1rem;background:var(--bg);color:var(--ink)}
   h1{margin-bottom:.15rem;font-size:1.75rem}
@@ -67,8 +43,27 @@
   .fade{opacity:.18;transition:opacity .25s}
   .on{opacity:1}
 </style>
+<script src="../theme.js"></script>
+<link rel="stylesheet" href="../theme.css">
 </head>
 <body>
+<a class="skip-link" href="#main-content">Skip to content</a>
+<header class="site-header">
+  <div class="site-bar">
+    <a class="site-brand" href="../index.html" aria-label="explore home">~/explore</a>
+    <nav class="site-nav" aria-label="Main navigation">
+      <a href="../index.html">Home</a>
+      <a href="../index.html#topics">Topics</a>
+      <a href="https://github.com/viveksb007/explore">Source</a>
+    </nav>
+    <button class="theme-toggle" type="button" data-theme-toggle aria-label="Toggle dark theme" aria-pressed="false" hidden>
+      <svg class="theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+      <svg class="theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14A8.5 8.5 0 0 1 10 3.5 8.5 8.5 0 1 0 20.5 14Z"/></svg>
+    </button>
+  </div>
+</header>
+<main class="page-main article-main" id="main-content" tabindex="-1">
+<p class="article-kicker">Systems / Media</p>
 
 <h1>How Netflix moves and processes huge media files</h1>
 <p class="sub">From a camera card on set to a 2-second chunk on your TV: the ingest,
@@ -774,5 +769,9 @@ stepper(document.getElementById('fill'),'data-f',[
   '<b>Tier fill:</b> OCAs elsewhere copy from any OCA that has the title. The fill window moves west with the night. Once enough clusters hold copies, the title counts as “live” for release. Urgent fixes can use an out-of-cycle “fast track” fill.'
 ], document.getElementById('fillPrev'), document.getElementById('fillNext'), document.getElementById('fillNote'));
 </script>
+</main>
+<footer class="site-footer">
+  <p>/* Learn by building. · <a href="https://github.com/viveksb007/explore">Site source</a> · Inspired by <a href="https://github.com/oddship/doordarshan-zola">Doordarshan</a> */</p>
+</footer>
 </body>
 </html>
