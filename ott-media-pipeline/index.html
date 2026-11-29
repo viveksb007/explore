@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OTT Media Pipeline</title>
+<style>
+  :root{
+    color-scheme: light dark;
+    --bg:#ffffff; --ink:#1a1a1a; --muted:#666; --line:#c9c9c9; --panel:#f5f5f5; --code:#f0f0f0;
+    --prod:#b45309; --prodbg:#fdf1e0;
+    --aws:#2563eb;  --awsbg:#e8f0fe;
+    --proc:#7c3aed; --procbg:#f1e9fd;
+    --cdn:#059669;  --cdnbg:#e6f6ef;
+    --warn:#be123c;
+  }
+  @media (prefers-color-scheme: dark){
+    :root:not([data-theme="light"]){
+      --bg:#0f1115; --ink:#e7e7e7; --muted:#9aa0a6; --line:#3a3f47; --panel:#181b20; --code:#12151b;
+      --prod:#f0b45e; --prodbg:#33260f;
+      --aws:#7aa2ff;  --awsbg:#16233f;
+      --proc:#b794f6; --procbg:#241a3a;
+      --cdn:#4fd6a3;  --cdnbg:#12312a;
+      --warn:#fb7185;
+    }
+  }
+  :root[data-theme="dark"]{
+    --bg:#0f1115; --ink:#e7e7e7; --muted:#9aa0a6; --line:#3a3f47; --panel:#181b20; --code:#12151b;
+    --prod:#f0b45e; --prodbg:#33260f; --aws:#7aa2ff; --awsbg:#16233f;
+    --proc:#b794f6; --procbg:#241a3a; --cdn:#4fd6a3; --cdnbg:#12312a; --warn:#fb7185;
+  }
+  *{box-sizing:border-box}
+  body{font:16px/1.6 system-ui,sans-serif;max-width:58rem;margin:2.5rem auto;padding:0 1rem;background:var(--bg);color:var(--ink)}
+  h1{margin-bottom:.15rem;font-size:1.75rem}
+  h2{margin-top:2.6rem;border-bottom:1px solid var(--line);padding-bottom:.3rem}
+  h3{margin-top:1.7rem;font-size:1.1rem}
+  p.sub{color:var(--muted);margin-top:0}
+  .layer{color:var(--muted);font-size:.78rem;text-transform:uppercase;letter-spacing:.08em;font-weight:600;margin-top:2.6rem}
+  .layer + h2{margin-top:.2rem}
+  figure{margin:1.1rem 0}
+  figcaption{color:var(--muted);font-size:.86rem;margin-top:.4rem}
+  svg{max-width:100%;height:auto;display:block}
+  svg text{font-family:system-ui,sans-serif;fill:var(--ink)}
+  svg .m{fill:var(--muted)}
+  code{background:var(--code);padding:.1em .35em;border-radius:4px;font-size:.88em}
+  pre{background:var(--code);padding:.9rem 1rem;border-radius:8px;overflow:auto;font-size:.8rem;line-height:1.45;border:1px solid var(--line)}
+  pre .c{color:var(--muted)}
+  .card{border:1px solid var(--line);border-radius:8px;padding:.8rem 1rem;background:var(--panel);margin:1rem 0}
+  .card.src{font-size:.86rem;color:var(--muted)}
+  table{border-collapse:collapse;width:100%;font-size:.88rem;margin:.6rem 0;display:block;overflow-x:auto}
+  th,td{border:1px solid var(--line);padding:.4rem .55rem;text-align:left;vertical-align:top}
+  th{background:var(--panel)}
+  .tag{display:inline-block;padding:0 .45em;border-radius:999px;font-size:.74rem;font-weight:600;border:1px solid currentColor}
+  .t-prod{color:var(--prod)} .t-aws{color:var(--aws)} .t-proc{color:var(--proc)} .t-cdn{color:var(--cdn)}
+  .calc{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:.6rem 1rem;align-items:end}
+  .calc label{font-size:.85rem;color:var(--muted);display:block}
+  .calc input,.calc select{width:100%;font:inherit;padding:.3rem .4rem;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px}
+  .out{font-size:1.05rem;margin-top:.7rem}
+  .out b{color:var(--aws)}
+  .steps{counter-reset:s;list-style:none;padding:0}
+  .steps li{counter-increment:s;position:relative;padding:.3rem 0 .3rem 2.1rem}
+  .steps li::before{content:counter(s);position:absolute;left:0;top:.35rem;width:1.5rem;height:1.5rem;border-radius:50%;background:var(--cdnbg);color:var(--cdn);font-weight:700;font-size:.8rem;display:grid;place-items:center}
+  .stepper button{font:inherit;padding:.25rem .8rem;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+  .stepper .note{min-height:3.2rem;margin:.5rem 0;font-size:.92rem}
+  nav.toc{font-size:.9rem;columns:2 16rem}
+  nav.toc a{display:block}
+  .fade{opacity:.18;transition:opacity .25s}
+  .on{opacity:1}
+</style>
+</head>
+<body>
+
+<h1>How Netflix moves and processes huge media files</h1>
+<p class="sub">From a camera card on set to a 2-second chunk on your TV: the ingest,
+storage, processing, and distribution pipeline as Netflix and other OTT platforms
+describe it, with AWS S3 patterns you can copy. Every number is cited in
+<a href="README.md">README.md</a>.</p>
+
+<nav class="toc card">
+  <b>Layer 1 · Mental model</b>
+  <a href="#l1">The media supply chain in one picture</a>
+  <a href="#sizes">How big is “big”?</a>
+  <b>Layer 2 · Mechanism</b>
+  <a href="#ingest">Getting files in: camera originals and IMF masters</a>
+  <a href="#storage">Storing: S3 behind an object-store service, plus MezzFS</a>
+  <a href="#process">Processing: chunk, encode in parallel, assemble</a>
+  <a href="#package">Packaging at terabyte scale</a>
+  <a href="#distribute">Distributing: S3 to Open Connect</a>
+  <a href="#others">Other OTT platforms</a>
+  <b>Layer 3 · Build it on AWS</b>
+  <a href="#s3">S3 examples: multipart, ranged reads, presigned partner upload</a>
+  <a href="#ref">Reference architecture: S3 → MediaConvert → CloudFront</a>
+</nav>
+
+<!-- ======================= LAYER 1 ======================= -->
+<p class="layer" id="l1">Layer 1 · Mental model</p>
+<h2>The media supply chain in one picture</h2>
+
+<p>Think of it as a <b>factory with a warehouse in the middle</b>. Big files
+enter from two doors, get stored once in cloud object storage (Amazon S3), get
+cut into small pieces that thousands of machines work on at the same time, and
+the finished products go back into S3. From there they're copied overnight to
+caches inside internet providers' networks, close to viewers.</p>
+
+<figure>
+<svg viewBox="0 0 960 330" role="img" aria-labelledby="pipeT">
+  <title id="pipeT">Netflix media pipeline: production and partners deliver into S3-backed storage, Cosmos processes, Open Connect distributes</title>
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="var(--muted)"/></marker>
+  </defs>
+  <!-- column 1: sources -->
+  <rect x="10" y="30" width="170" height="110" rx="10" fill="var(--prodbg)" stroke="var(--prod)"/>
+  <text x="95" y="55" text-anchor="middle" font-weight="700" font-size="14">On set (during shoot)</text>
+  <text x="95" y="77" text-anchor="middle" font-size="12">Camera + sound originals</text>
+  <text x="95" y="95" text-anchor="middle" font-size="12">~200 TB per title</text>
+  <text x="95" y="113" text-anchor="middle" font-size="12" class="m">ASC MHL checksums</text>
+  <text x="95" y="130" text-anchor="middle" font-size="11" class="m">Footage Ingest app</text>
+
+  <rect x="10" y="180" width="170" height="110" rx="10" fill="var(--prodbg)" stroke="var(--prod)"/>
+  <text x="95" y="205" text-anchor="middle" font-weight="700" font-size="14">Post house / partner</text>
+  <text x="95" y="227" text-anchor="middle" font-size="12">Finished master (IMF)</text>
+  <text x="95" y="245" text-anchor="middle" font-size="12">100s of GB – TBs</text>
+  <text x="95" y="263" text-anchor="middle" font-size="12" class="m">CPL + MXF tracks</text>
+  <text x="95" y="280" text-anchor="middle" font-size="11" class="m">Backlot + Aspera</text>
+
+  <!-- column 2: storage -->
+  <rect x="235" y="90" width="160" height="150" rx="10" fill="var(--awsbg)" stroke="var(--aws)"/>
+  <text x="315" y="117" text-anchor="middle" font-weight="700" font-size="14">Cloud storage</text>
+  <text x="315" y="139" text-anchor="middle" font-size="12">Netflix object store</text>
+  <text x="315" y="156" text-anchor="middle" font-size="12">splits + encrypts →</text>
+  <text x="315" y="175" text-anchor="middle" font-size="13" font-weight="700" fill="var(--aws)">Amazon S3</text>
+  <text x="315" y="200" text-anchor="middle" font-size="11" class="m">mounted as files via</text>
+  <text x="315" y="216" text-anchor="middle" font-size="11" class="m">MezzFS (FUSE)</text>
+
+  <!-- column 3: processing -->
+  <rect x="450" y="40" width="200" height="250" rx="10" fill="var(--procbg)" stroke="var(--proc)"/>
+  <text x="550" y="65" text-anchor="middle" font-weight="700" font-size="14">Processing (Cosmos)</text>
+  <text x="550" y="88" text-anchor="middle" font-size="12">1 · Inspect source</text>
+  <text x="550" y="108" text-anchor="middle" font-size="12">2 · Analyze complexity</text>
+  <text x="550" y="128" text-anchor="middle" font-size="12">3 · Pick bitrate ladder</text>
+  <text x="550" y="148" text-anchor="middle" font-size="12">4 · Split into chunks</text>
+  <g font-size="10" class="m">
+    <rect x="475" y="158" width="20" height="14" fill="var(--proc)" opacity=".5"/><rect x="499" y="158" width="20" height="14" fill="var(--proc)" opacity=".5"/>
+    <rect x="523" y="158" width="20" height="14" fill="var(--proc)" opacity=".5"/><rect x="547" y="158" width="20" height="14" fill="var(--proc)" opacity=".5"/>
+    <rect x="571" y="158" width="20" height="14" fill="var(--proc)" opacity=".5"/><rect x="595" y="158" width="20" height="14" fill="var(--proc)" opacity=".5"/>
+  </g>
+  <text x="550" y="192" text-anchor="middle" font-size="12">5 · Encode chunks in parallel</text>
+  <text x="550" y="210" text-anchor="middle" font-size="11" class="m">(thousands of containers)</text>
+  <text x="550" y="232" text-anchor="middle" font-size="12">6 · Assemble + validate</text>
+  <text x="550" y="252" text-anchor="middle" font-size="12">7 · Measure quality (VMAF)</text>
+  <text x="550" y="272" text-anchor="middle" font-size="12">8 · Package + DRM</text>
+
+  <!-- column 4: distribution -->
+  <rect x="705" y="40" width="120" height="110" rx="10" fill="var(--awsbg)" stroke="var(--aws)"/>
+  <text x="765" y="68" text-anchor="middle" font-weight="700" font-size="13">S3: ready</text>
+  <text x="765" y="88" text-anchor="middle" font-size="11">streams per</text>
+  <text x="765" y="104" text-anchor="middle" font-size="11">codec × bitrate,</text>
+  <text x="765" y="120" text-anchor="middle" font-size="11">audio, subtitles</text>
+  <text x="765" y="138" text-anchor="middle" font-size="11" class="m">flagged for release</text>
+
+  <rect x="705" y="185" width="120" height="105" rx="10" fill="var(--cdnbg)" stroke="var(--cdn)"/>
+  <text x="765" y="212" text-anchor="middle" font-weight="700" font-size="13">Open Connect</text>
+  <text x="765" y="232" text-anchor="middle" font-size="11">caches inside ISPs</text>
+  <text x="765" y="250" text-anchor="middle" font-size="11">filled off-peak</text>
+  <text x="765" y="268" text-anchor="middle" font-size="11" class="m">FreeBSD + nginx</text>
+
+  <rect x="860" y="200" width="90" height="75" rx="10" fill="var(--panel)" stroke="var(--line)"/>
+  <text x="905" y="232" text-anchor="middle" font-weight="700" font-size="13">Your TV</text>
+  <text x="905" y="252" text-anchor="middle" font-size="11" class="m">adaptive</text>
+  <text x="905" y="266" text-anchor="middle" font-size="11" class="m">bitrate</text>
+
+  <!-- arrows -->
+  <g stroke="var(--muted)" stroke-width="1.6" fill="none" marker-end="url(#ar)">
+    <path d="M180 85 C 210 85, 210 140, 233 140"/>
+    <path d="M180 235 C 210 235, 210 190, 233 190"/>
+    <path d="M395 165 L 448 165"/>
+    <path d="M650 100 L 703 95"/>
+    <path d="M765 150 L 765 183"/>
+    <path d="M825 237 L 858 237"/>
+  </g>
+  <text x="205" y="25" class="m" font-size="11">Aspera / ingest centers</text>
+  <text x="652" y="88" class="m" font-size="10">write back</text>
+  <text x="772" y="172" class="m" font-size="10">nightly fill</text>
+  <text x="430" y="320" class="m" font-size="11">Control plane for all of this (playback, steering, fill decisions) runs in AWS.</text>
+</svg>
+<figcaption>Orange = film production side, blue = AWS/S3, purple = processing, green = Netflix's CDN.</figcaption>
+</figure>
+
+<p>Three ideas carry the whole design:</p>
+<ol>
+  <li><b>Never move the whole file if you can move a piece.</b> Encoders read
+  only the byte range they need from S3, uploads are split into parts, and the
+  CDN copies a title from the nearest cache that already has it.</li>
+  <li><b>Split the work so time depends on worker count, not file size.</b> A
+  movie is cut into chunks (by scene), each chunk is encoded on a different
+  machine, and the results are stitched back together.</li>
+  <li><b>Move bytes before anyone asks for them.</b> Netflix knows what people
+  will watch tomorrow, so it pushes files to ISP caches overnight instead of
+  fetching them when a viewer presses Play.</li>
+</ol>
+
+<h2 id="sizes">How big is “big”?</h2>
+<table>
+  <tr><th>Thing</th><th>Size</th><th>Source</th></tr>
+  <tr><td>Original camera files for an average Netflix title</td><td><b>~200 TB</b>, outliers up to 700 TB</td><td>Netflix, Media Production Suite (2025)</td></tr>
+  <tr><td>One movie's mezzanine (high-quality source) file</td><td>“often several 100s of GB”</td><td>Netflix, MezzFS post</td></tr>
+  <tr><td>4K ProRes 422 HQ editing proxy of a feature</td><td>terabytes (1080p HQ alone is 220 Mbps)</td><td>Netflix, Cloud Packaging (2021)</td></tr>
+  <tr><td>Data MezzFS streams from storage per week</td><td>~25 PB, ~100 million mounts</td><td>Netflix, MezzFS post</td></tr>
+  <tr><td>Streaming encodes for one title</td><td>dozens: codecs × resolutions × bitrates (100 kbps–16 Mbps in 2015)</td><td>Netflix, High Quality Video Encoding at Scale (2015)</td></tr>
+  <tr><td>Largest single S3 object</td><td>50 TB (was 5 TB until Dec 2025)</td><td>AWS what's new, Dec 2025</td></tr>
+</table>
+
+<div class="card">
+  <b>Try it: how long does 200 TB take to upload?</b>
+  <div class="calc" style="margin-top:.5rem">
+    <div><label for="tSize">Data (TB)</label><input id="tSize" type="number" min="0.1" step="any" value="200"></div>
+    <div><label for="tBw">Link speed</label>
+      <select id="tBw"><option value="0.1">100 Mbps (office)</option><option value="1" selected>1 Gbps</option><option value="10">10 Gbps (ingest center)</option><option value="100">100 Gbps</option></select></div>
+    <div><label for="tEff">Achieved utilisation (%)</label><input id="tEff" type="number" min="5" max="100" value="80"></div>
+  </div>
+  <div class="out" id="tOut"></div>
+  <p style="font-size:.86rem;color:var(--muted);margin:.4rem 0 0">This is why
+  Netflix built <b>ingest centers</b> with fast internet where productions drop
+  off drives and media is uploaded “within a matter of hours”, and why AWS sells
+  <b>Snowball</b> devices for shipping data physically.</p>
+</div>
+
+<!-- ======================= LAYER 2 ======================= -->
+<p class="layer">Layer 2 · Mechanism</p>
+<h2 id="ingest">Getting files in: two different deliveries</h2>
+
+<p>Producers send Netflix two quite different things at two different times.</p>
+
+<table>
+  <tr><th></th><th><span class="tag t-prod">A</span> Camera originals</th><th><span class="tag t-prod">B</span> Finished master</th></tr>
+  <tr><td>When</td><td>Every shooting day</td><td>After editing, color, sound mix</td></tr>
+  <tr><td>What</td><td>Raw camera files (OCF) + original sound files (OSF)</td><td>An <b>IMF package</b> (Interoperable Master Format, SMPTE ST 2067)</td></tr>
+  <tr><td>Size</td><td>~200 TB per title, in total</td><td>Hundreds of GB to a few TB per version</td></tr>
+  <tr><td>Tool</td><td>Netflix <b>Footage Ingest</b> app in Content Hub (Media Production Suite)</td><td><b>Backlot</b> partner portal; <b>Deliver</b> button launches Aspera Connect</td></tr>
+  <tr><td>Integrity</td><td><b>ASC MHL</b> hash lists from set; checksums re-run after upload</td><td>IMF packing list hashes; Backlot validates the CPL before upload; each track then goes to “Pending Inspection”</td></tr>
+  <tr><td>Used for</td><td>Dailies, editing, VFX pulls, conform, archive (replaces LTO tape)</td><td>The source that all streaming encodes are made from</td></tr>
+</table>
+
+<h3>A · Camera originals: from set to cloud</h3>
+<p>Traditionally the footage shot each day is copied to LTO tape and hard drives
+that get shipped around. Netflix's <b>Media Production Suite (MPS)</b> replaces
+this with an upload. The flow Netflix describes:</p>
+<ol class="steps">
+  <li>On set, the data wrangler offloads cards and writes an <b>ASC MHL</b> file:
+  a list of every file and its hash. It's the receipt that proves nothing was
+  lost or corrupted.</li>
+  <li>Drives are plugged in at the production, or dropped at a Netflix
+  <b>Content Hub Ingest Center</b> with fast internet.</li>
+  <li>The <b>Footage Ingest</b> app checks that everything expected from set is on
+  the drive, then uploads it.</li>
+  <li>Checksums are re-run in the cloud to verify integrity. Only then can the
+  production safely wipe camera cards. Until the media is archived, the usual
+  3-2-1 backup rule still applies.</li>
+  <li>Media is <b>inspected</b> (FilmLight's FLAPI engine in Docker containers on
+  Netflix's Cosmos platform) and its metadata indexed, so it can be searched,
+  previewed, and pulled for VFX and conform without anyone touching a drive.</li>
+</ol>
+<p>Netflix says local storage and compute near productions connect through its
+Open Connect network to AWS: the CDN is used in reverse here, as an on-ramp.</p>
+
+<h3>B · The finished master: IMF</h3>
+<p>Netflix's preferred source format is <b>IMF</b> (it also accepts ProRes,
+DPX, and older MPEG sources). IMF is a folder, not a single file:</p>
+<figure>
+<svg viewBox="0 0 900 220" role="img" aria-labelledby="imfT">
+  <title id="imfT">An IMF package: a composition playlist references separate MXF video, audio and subtitle track files; a supplemental package adds only a new dub</title>
+  <rect x="10" y="10" width="520" height="200" rx="10" fill="var(--prodbg)" stroke="var(--prod)"/>
+  <text x="25" y="35" font-weight="700" font-size="14">Original IMP (Interoperable Master Package)</text>
+  <rect x="30" y="55" width="150" height="60" rx="6" fill="var(--bg)" stroke="var(--prod)"/>
+  <text x="105" y="80" text-anchor="middle" font-size="12" font-weight="700">CPL.xml</text>
+  <text x="105" y="98" text-anchor="middle" font-size="11" class="m">the timeline: which</text>
+  <text x="105" y="111" text-anchor="middle" font-size="11" class="m">tracks, which frames</text>
+  <g font-size="12">
+    <rect x="240" y="50" width="270" height="30" rx="5" fill="var(--bg)" stroke="var(--line)"/><text x="252" y="70">video.mxf (JPEG 2000, ~TB)</text>
+    <rect x="240" y="88" width="270" height="30" rx="5" fill="var(--bg)" stroke="var(--line)"/><text x="252" y="108">audio_en_51.mxf</text>
+    <rect x="240" y="126" width="270" height="30" rx="5" fill="var(--bg)" stroke="var(--line)"/><text x="252" y="146">subs_en.mxf</text>
+  </g>
+  <text x="30" y="150" font-size="11" class="m">PKL.xml — hashes</text>
+  <text x="30" y="166" font-size="11" class="m">ASSETMAP.xml — file index</text>
+  <text x="30" y="192" font-size="11" class="m">(not every file shown)</text>
+  <g stroke="var(--prod)" fill="none" stroke-width="1.3"><path d="M180 75 L238 65"/><path d="M180 85 L238 103"/><path d="M180 95 L238 141"/></g>
+
+  <rect x="570" y="10" width="320" height="200" rx="10" fill="var(--panel)" stroke="var(--line)" stroke-dasharray="5 4"/>
+  <text x="585" y="35" font-weight="700" font-size="14">Supplemental IMP (later)</text>
+  <rect x="590" y="55" width="120" height="50" rx="6" fill="var(--bg)" stroke="var(--prod)"/>
+  <text x="650" y="85" text-anchor="middle" font-size="12" font-weight="700">CPL_es.xml</text>
+  <rect x="590" y="126" width="180" height="30" rx="5" fill="var(--bg)" stroke="var(--line)"/><text x="602" y="146" font-size="12">audio_es_51.mxf (new)</text>
+  <path d="M650 105 L 660 124" stroke="var(--prod)" fill="none"/>
+  <path d="M590 80 C 545 80, 545 65, 512 65" stroke="var(--prod)" fill="none" stroke-dasharray="4 3"/>
+  <text x="590" y="185" font-size="11" class="m">References the existing video track</text>
+  <text x="590" y="200" font-size="11" class="m">instead of re-sending it.</text>
+</svg>
+<figcaption>Why IMF suits huge files: a Spanish dub or a fixed subtitle is a small
+supplemental package that points at the video already delivered.</figcaption>
+</figure>
+
+<p><b>Why Aspera instead of plain HTTP?</b> One TCP stream across an ocean
+slows down when there's a long round trip and any packet loss. Aspera's FASP
+protocol runs over UDP with its own rate control, so a single transfer can fill
+the link. S3 solves the same problem differently: many TCP connections in
+parallel (multipart upload, see <a href="#s3">Layer 3</a>).</p>
+
+<p>After delivery, Netflix <b>inspects</b> the source automatically: it checks
+the source against the spec, looks for artifacts that would make bad encodes
+(“garbage in means garbage out”), and builds a frame index. If the source is
+unacceptable the partner is told what's wrong and asked to redeliver. Backlot
+rejects a full IMP if any one track fails inspection.</p>
+
+<h2 id="storage">Storing: S3 behind an object-store service, plus MezzFS</h2>
+<p>Netflix doesn't hand raw S3 buckets to its tools. Per the MezzFS post, files
+go into an internal <b>object storage service that splits and encrypts each file
+into chunks and stores them in Amazon S3</b>; it also handles security, auditing,
+and disaster recovery.</p>
+<p>That creates a problem: encoders like FFmpeg expect a local file, and a
+movie is hundreds of GB, while a worker encoding one scene needs only a few
+hundred MB. Downloading the whole file to every worker would be absurd.
+<b>MezzFS</b> (“Mezzanine File System”) solves it: a FUSE filesystem that makes
+a remote object look like a local file and fetches only the bytes actually read.</p>
+
+<figure>
+<svg viewBox="0 0 900 250" role="img" aria-labelledby="mzT">
+  <title id="mzT">MezzFS: three workers each mount the same remote movie but only fetch the encrypted S3 parts covering their scene</title>
+  <text x="20" y="22" font-size="13" font-weight="700" fill="var(--aws)">S3: one movie stored as encrypted parts</text>
+  <g id="mzParts"></g>
+  <g font-size="12">
+    <rect x="20" y="150" width="250" height="80" rx="8" fill="var(--procbg)" stroke="var(--proc)"/>
+    <text x="35" y="172" font-weight="700">Worker A · scene 1</text>
+    <text x="35" y="192" font-family="ui-monospace,monospace" font-size="11">ffmpeg -i /mnt/movie.mxf</text>
+    <text x="35" y="210" class="m" font-size="11">sees the whole file, reads frames 0–2,880</text>
+    <rect x="325" y="150" width="250" height="80" rx="8" fill="var(--procbg)" stroke="var(--proc)"/>
+    <text x="340" y="172" font-weight="700">Worker B · scene 2</text>
+    <text x="340" y="192" font-family="ui-monospace,monospace" font-size="11">ffmpeg -i /mnt/movie.mxf</text>
+    <text x="340" y="210" class="m" font-size="11">reads only its frame range</text>
+    <rect x="630" y="150" width="250" height="80" rx="8" fill="var(--procbg)" stroke="var(--proc)"/>
+    <text x="645" y="172" font-weight="700">Worker C · scene 3</text>
+    <text x="645" y="192" font-family="ui-monospace,monospace" font-size="11">ffmpeg -i /mnt/movie.mxf</text>
+    <text x="645" y="210" class="m" font-size="11">no disk needed for the movie</text>
+  </g>
+  <rect x="20" y="95" width="860" height="30" rx="6" fill="var(--panel)" stroke="var(--line)"/>
+  <text x="450" y="115" text-anchor="middle" font-size="12">MezzFS (FUSE): fetch the needed parts → decrypt → assemble → hand bytes to the reader</text>
+  <g stroke="var(--proc)" stroke-width="1.5" fill="none">
+    <path d="M145 148 L145 127"/><path d="M450 148 L450 127"/><path d="M755 148 L755 127"/>
+  </g>
+</svg>
+<figcaption>Highlighted parts are the only ones fetched. Each worker sees the full
+file path but transfers only its slice.</figcaption>
+</figure>
+
+<p>Details from Netflix's post worth remembering:</p>
+<ul>
+  <li><b>Range mounts.</b> An arbitrary byte range of an object can be mounted as
+  its own file, e.g. one scene's frames.</li>
+  <li><b>Adaptive buffering.</b> The kernel splits reads into 64 KB pieces; making
+  16,384 separate S3 calls for 1 GB would be slow. MezzFS watches recent reads:
+  if they're scattered (sparse), it fetches small blocks; if they're sequential
+  (dense), it reads ahead in large blocks split across parallel S3 requests,
+  because one HTTP connection to S3 has limited throughput. Sequential reads went
+  from ~0.5 to ~1.1 Gbps per container.</li>
+  <li><b>Regional caching.</b> When workers in one AWS region read an object
+  stored in another, MezzFS caches it in the local region, so cross-region
+  transfer is paid once rather than once per worker.</li>
+  <li><b>Replays.</b> Every mount can record its exact reads. Netflix replays
+  thousands of these as regression tests in CI.</li>
+</ul>
+
+<h2 id="process">Processing: chunk, encode in parallel, assemble</h2>
+<p>Before parallel chunked encoding, Netflix says <b>a 1080p movie could take
+days</b> to encode, and a failure late in the job delayed it further. Splitting
+the source into chunks cut that to <b>a few hours</b>, including quality checks
+(2015). Each chunk is checked as soon as it finishes, so a failed chunk is
+retried on its own instead of restarting the whole movie.</p>
+
+<div class="card stepper" id="enc">
+  <b>Step through one encode job</b> (Video Encoding Service, a workflow graph with a map/reduce step)
+  <figure style="margin:.6rem 0">
+  <svg viewBox="0 0 900 230" role="img" aria-labelledby="encT">
+    <title id="encT">Splitter cuts the mezzanine into chunks, encoders process them in parallel, assembler stitches, validator checks, notifier reports</title>
+    <g data-s="0">
+      <rect x="10" y="90" width="120" height="50" rx="8" fill="var(--awsbg)" stroke="var(--aws)"/>
+      <text x="70" y="112" text-anchor="middle" font-size="12" font-weight="700">Mezzanine</text>
+      <text x="70" y="128" text-anchor="middle" font-size="11" class="m">in S3</text>
+    </g>
+    <g data-s="1">
+      <rect x="165" y="90" width="110" height="50" rx="8" fill="var(--procbg)" stroke="var(--proc)"/>
+      <text x="220" y="120" text-anchor="middle" font-size="12" font-weight="700">Splitter</text>
+      <path d="M130 115 L163 115" stroke="var(--muted)" fill="none"/>
+    </g>
+    <g data-s="2">
+      <g font-size="11">
+        <rect x="320" y="10"  width="140" height="36" rx="6" fill="var(--procbg)" stroke="var(--proc)"/><text x="390" y="33" text-anchor="middle">Encoder · chunk 1</text>
+        <rect x="320" y="56"  width="140" height="36" rx="6" fill="var(--procbg)" stroke="var(--proc)"/><text x="390" y="79" text-anchor="middle">Encoder · chunk 2</text>
+        <rect x="320" y="102" width="140" height="36" rx="6" fill="var(--procbg)" stroke="var(--proc)"/><text x="390" y="125" text-anchor="middle">Encoder · chunk 3</text>
+        <rect x="320" y="148" width="140" height="36" rx="6" fill="var(--procbg)" stroke="var(--proc)"/><text x="390" y="171" text-anchor="middle">⋯</text>
+        <rect x="320" y="194" width="140" height="30" rx="6" fill="var(--procbg)" stroke="var(--proc)"/><text x="390" y="214" text-anchor="middle">Encoder · chunk N</text>
+      </g>
+      <g stroke="var(--muted)" fill="none"><path d="M275 115 L318 28"/><path d="M275 115 L318 74"/><path d="M275 115 L318 120"/><path d="M275 115 L318 166"/><path d="M275 115 L318 209"/></g>
+    </g>
+    <g data-s="3">
+      <rect x="505" y="90" width="110" height="50" rx="8" fill="var(--procbg)" stroke="var(--proc)"/>
+      <text x="560" y="120" text-anchor="middle" font-size="12" font-weight="700">Assembler</text>
+      <g stroke="var(--muted)" fill="none"><path d="M460 28 L503 115"/><path d="M460 74 L503 115"/><path d="M460 120 L503 115"/><path d="M460 166 L503 115"/><path d="M460 209 L503 115"/></g>
+    </g>
+    <g data-s="4">
+      <rect x="650" y="90" width="110" height="50" rx="8" fill="var(--procbg)" stroke="var(--proc)"/>
+      <text x="705" y="120" text-anchor="middle" font-size="12" font-weight="700">Validator</text>
+      <path d="M615 115 L648 115" stroke="var(--muted)" fill="none"/>
+    </g>
+    <g data-s="5">
+      <rect x="795" y="90" width="95" height="50" rx="8" fill="var(--awsbg)" stroke="var(--aws)"/>
+      <text x="842" y="112" text-anchor="middle" font-size="12" font-weight="700">Notifier</text>
+      <text x="842" y="128" text-anchor="middle" font-size="11" class="m">→ caller</text>
+      <path d="M760 115 L793 115" stroke="var(--muted)" fill="none"/>
+    </g>
+  </svg>
+  </figure>
+  <div class="note" id="encNote"></div>
+  <button type="button" id="encPrev">◀ Back</button> <button type="button" id="encNext">Next ▶</button>
+</div>
+
+<h3>The platform underneath: Cosmos</h3>
+<p>Netflix has rebuilt this platform several times. The current one, <b>Cosmos</b>,
+gives every media service three layers that talk through an internal
+priority-based message queue (Timestone):</p>
+<table>
+  <tr><th>Layer</th><th>Name</th><th>Job</th></tr>
+  <tr><td>API</td><td><b>Optimus</b></td><td>Takes requests (e.g. <code>encodeVideo(EncodeRequest)</code> with a source and a recipe: codec, resolution, chunking rules) and validates them.</td></tr>
+  <tr><td>Workflow</td><td><b>Plato</b></td><td>Orchestrates the steps as a workflow graph (DAG) or a rule engine. Map/reduce nodes give the chunk fan-out above.</td></tr>
+  <tr><td>Compute</td><td><b>Stratum</b></td><td>Serverless functions packaged as Docker images, run on Netflix's container platform Titus, scaled by queue depth. Inputs appear as locally mounted frames; outputs are written “like a local file” and streamed to the cloud.</td></tr>
+</table>
+<p>The video pipeline is split into single-purpose services on top of Cosmos:
+inspection (VIS), complexity analysis (CAS), ladder generation (LGS), encoding
+(VES), validation (VVS), and quality measurement (VQS), driven by separate
+streaming and studio workflow orchestrators. Two notes from the VES post:</p>
+<ul>
+  <li><b>Container shaping.</b> Jobs are routed to predefined CPU/RAM/network/disk
+  “shapes” by codec and resolution, so many encodes can be packed onto one EC2
+  instance (their example packs five containers of three shapes onto 16 cores).</li>
+  <li><b>One Stratum function per codec</b> (AVC, VP9, AV1, ...), so the fast-moving
+  AV1 encoder can be upgraded without touching AVC. Merge-to-production dropped
+  from 2–4 weeks on the old platform to ~30 minutes.</li>
+</ul>
+
+<h3>Smarter encoding = smaller files</h3>
+<p>Processing isn't just about speed. Netflix has repeatedly made each title
+<i>cheaper to deliver</i>:</p>
+<ul>
+  <li><b>Per-title encoding (2015):</b> a cartoon needs far fewer bits than a
+  grainy action film, so each title gets its own bitrate ladder instead of one
+  fixed table.</li>
+  <li><b>Shot-based encoding / Dynamic Optimizer (2018):</b> each shot gets its
+  own resolution and quality settings to maximise VMAF (Netflix's perceptual
+  quality score) at a target bitrate. Chunks are cut at shot boundaries. This
+  needs many more trial encodes, which only pays off because chunked parallel
+  compute is cheap.</li>
+</ul>
+
+<div class="card">
+  <b>Toy model: why chunking changes the game</b>
+  <div class="calc" style="margin-top:.5rem">
+    <div><label for="cRun">Runtime (minutes)</label><input id="cRun" type="number" min="1" value="120"></div>
+    <div><label for="cChunk">Average chunk / shot length (s)</label><input id="cChunk" type="number" min="1" value="60"></div>
+    <div><label for="cSpeed">Encoder speed (× realtime)</label>
+      <select id="cSpeed"><option value="0.05">0.05× (slow 4K AV1)</option><option value="0.2" selected>0.2× (HEVC 4K)</option><option value="1">1× (fast 1080p AVC)</option></select></div>
+    <div><label for="cW">Parallel workers</label><input id="cW" type="range" min="1" max="500" value="100"><span id="cWv"></span></div>
+  </div>
+  <div class="out" id="cOut"></div>
+  <p style="font-size:.84rem;color:var(--muted);margin:.4rem 0 0">Ignores split,
+  assembly, and queueing overhead. Multiply by every codec × resolution in the
+  ladder and you see why Netflix runs this on tens of thousands of instances.</p>
+</div>
+
+<h2 id="package">Packaging at terabyte scale</h2>
+<p>After encoding, chunks must become one playable file. Netflix's 2021 post
+describes two bottlenecks with 4K ProRes editing proxies that reach terabytes,
+and the fixes:</p>
+<ul>
+  <li><b>Virtual assembly.</b> Physically stitching chunks meant one extra
+  full download plus upload. Now an <i>index file</i> records each chunk's URL and
+  each frame's byte offset and size, and the packager reads straight from the
+  chunks.</li>
+  <li><b>Writable MezzFS.</b> Instead of writing the whole output to a huge local
+  disk and uploading at the end, the output object is modelled as fixed-size
+  <b>parts</b> that upload in the background while the packager is still
+  writing. This is the same idea as S3 multipart upload. Packagers sometimes go
+  back and patch earlier bytes (e.g. the size field in an MP4 <code>mdat</code>
+  box header), so MezzFS handles that like an OS page fault: it re-downloads the
+  part, patches it, and uploads it again.</li>
+</ul>
+<p>Result: ProRes processing went from <b>50 GB/hour to 300 GB/hour</b>
+(processing time vs runtime from ~6:1 to ~1:1), and packagers no longer need
+multi-terabyte local disks.</p>
+
+<h2 id="distribute">Distributing: S3 to Open Connect</h2>
+<p>Finished streams are “repackaged and deployed to our Amazon S3”, and titles
+ready for release are flagged in metadata. From there Netflix's own CDN,
+<b>Open Connect</b>, takes over. It's made of Open Connect Appliances (OCAs):
+cache servers in internet exchanges, plus servers Netflix gives free to ISPs to
+put inside their networks. Netflix runs the <b>control plane in AWS</b> and only
+video bytes come from the OCAs.</p>
+
+<div class="card stepper" id="fill">
+  <b>Step through a nightly fill</b>
+  <figure style="margin:.6rem 0">
+  <svg viewBox="0 0 900 260" role="img" aria-labelledby="fillT">
+    <title id="fillT">Tiered fill: fill masters download from S3, other OCAs then copy from them within the fill window</title>
+    <rect x="370" y="8" width="160" height="48" rx="8" fill="var(--awsbg)" stroke="var(--aws)"/>
+    <text x="450" y="30" text-anchor="middle" font-size="13" font-weight="700">Amazon S3</text>
+    <text x="450" y="46" text-anchor="middle" font-size="11" class="m">+ control plane (AWS)</text>
+
+    <g data-f="1">
+      <circle cx="250" cy="120" r="26" fill="var(--cdnbg)" stroke="var(--cdn)" stroke-width="2"/><text x="250" y="124" text-anchor="middle" font-size="11" font-weight="700">master</text>
+      <circle cx="650" cy="120" r="26" fill="var(--cdnbg)" stroke="var(--cdn)" stroke-width="2"/><text x="650" y="124" text-anchor="middle" font-size="11" font-weight="700">master</text>
+      <path d="M420 56 L268 100" stroke="var(--aws)" stroke-width="2" fill="none" marker-end="url(#ar)"/>
+      <path d="M480 56 L632 100" stroke="var(--aws)" stroke-width="2" fill="none" marker-end="url(#ar)"/>
+      <text x="300" y="72" font-size="11" fill="var(--aws)">cache fill</text>
+    </g>
+    <g data-f="2">
+      <circle cx="160" cy="200" r="20" fill="var(--cdnbg)" stroke="var(--cdn)"/><circle cx="250" cy="215" r="20" fill="var(--cdnbg)" stroke="var(--cdn)"/><circle cx="340" cy="200" r="20" fill="var(--cdnbg)" stroke="var(--cdn)"/>
+      <circle cx="560" cy="200" r="20" fill="var(--cdnbg)" stroke="var(--cdn)"/><circle cx="650" cy="215" r="20" fill="var(--cdnbg)" stroke="var(--cdn)"/><circle cx="740" cy="200" r="20" fill="var(--cdnbg)" stroke="var(--cdn)"/>
+      <g stroke="var(--cdn)" fill="none" stroke-width="1.5"><path d="M240 143 L170 182"/><path d="M250 146 L250 193"/><path d="M260 143 L332 182"/><path d="M640 143 L570 182"/><path d="M650 146 L650 193"/><path d="M660 143 L730 182"/></g>
+      <text x="100" y="250" font-size="11" fill="var(--cdn)">peer fill (same cluster)</text>
+    </g>
+    <g data-f="3">
+      <circle cx="840" cy="150" r="20" fill="var(--cdnbg)" stroke="var(--cdn)"/>
+      <path d="M676 125 L820 146" stroke="var(--cdn)" stroke-dasharray="5 4" fill="none" stroke-width="1.5"/>
+      <text x="740" y="182" font-size="11" fill="var(--cdn)">tier fill</text>
+      <text x="760" y="250" font-size="11" class="m">other cluster</text>
+    </g>
+    <text x="40" y="120" font-size="11" class="m">ISP / IX cluster A</text>
+    <text x="760" y="95" font-size="11" class="m">cluster B</text>
+  </svg>
+  </figure>
+  <div class="note" id="fillNote"></div>
+  <button type="button" id="fillPrev">◀ Back</button> <button type="button" id="fillNext">Next ▶</button>
+</div>
+
+<p>Then, when you press Play:</p>
+<ol class="steps">
+  <li>OCAs report health, the BGP routes they've learned, and which files they
+  hold to the control plane in AWS.</li>
+  <li>Your device asks the Netflix app services (in AWS) to play a title.</li>
+  <li>The app checks your account and licence, and picks the exact files your
+  device needs (codec, resolution, bitrates).</li>
+  <li>The <b>steering service</b> picks the best OCAs that hold those files, based
+  on health and network proximity, and makes URLs for them.</li>
+  <li>Your device streams from those URLs, switching bitrate as your network
+  changes.</li>
+</ol>
+<p>The OCAs run FreeBSD and nginx and encrypt video with TLS <i>inside the
+kernel</i> (kTLS, increasingly offloaded to the network card). That lets one
+server send <b>~400 Gb/s</b> (EuroBSDCon 2021).</p>
+
+<h2 id="others">Other OTT platforms</h2>
+<table>
+  <tr><th>Platform</th><th>What they published</th><th>The lesson</th></tr>
+  <tr>
+    <td><b>Amazon Prime Video</b> (2023)</td>
+    <td>A tool that checks streams for defects (frozen frames, audio/video out of sync) was first built from Step Functions + Lambda, passing video frames between steps through an S3 bucket. They merged the components into one ECS task that passes frames in memory, and cut infrastructure cost by <b>over 90%</b>.</td>
+    <td>S3 is cheap per byte but you pay per request. Millions of tiny per-frame reads and writes as hand-offs between steps add up; keep high-frequency intermediate data in memory and use S3 for big, durable objects.</td>
+  </tr>
+  <tr>
+    <td><b>BBC iPlayer</b> “Video Factory” (2013–14)</td>
+    <td>Message-driven (SQS/SNS) pipeline: live recordings land in S3, then get transcoded in the cloud (Elastic Transcoder, later AWS Elemental). Processing time went from 9–10 hours to 20–30 minutes.</td>
+    <td>Classic S3 + queue + elastic transcode, and the same “store once, fan out work” shape as Netflix.</td>
+  </tr>
+  <tr>
+    <td><b>Generic AWS (“Video on Demand on AWS”)</b></td>
+    <td>Upload to an S3 source bucket → Lambda starts Step Functions → MediaConvert makes HLS/DASH → S3 destination bucket → CloudFront.</td>
+    <td>What a smaller OTT builds instead of a Cosmos. See <a href="#ref">Layer 3</a>.</td>
+  </tr>
+</table>
+
+<!-- ======================= LAYER 3 ======================= -->
+<p class="layer">Layer 3 · Build it on AWS</p>
+<h2 id="s3">S3 examples</h2>
+<p>Netflix's internal storage is proprietary, but the same three techniques
+(parallel part uploads, byte-range reads, checksums end to end) are plain S3
+features.</p>
+
+<h3>1. Upload a huge file: multipart, in parallel, with checksums</h3>
+<p>S3 limits that shape every design: up to <b>10,000 parts</b> per upload, each
+<b>5 MiB–5 GiB</b>, objects up to <b>50 TB</b>. So <b>part size ≥ file size /
+10,000</b>: a 2 TB master needs parts of at least ~200 MB.</p>
+<pre><span class="c"># CLI: the high-level `aws s3 cp` does multipart automatically; tune it</span>
+aws configure set default.s3.multipart_chunksize 256MB
+aws configure set default.s3.max_concurrent_requests 32
+
+aws s3 cp ./TITLE_123_IMP/ s3://studio-ingest/title-123/imp/ --recursive \
+    --checksum-algorithm CRC64NVME
+
+<span class="c"># Far from the bucket's region? Route through the nearest AWS edge location</span>
+aws s3api put-bucket-accelerate-configuration --bucket studio-ingest \
+    --accelerate-configuration Status=Enabled
+aws configure set default.s3.use_accelerate_endpoint true</pre>
+
+<pre><span class="c">// Go (aws-sdk-go-v2): same thing in code</span>
+up := manager.NewUploader(s3.NewFromConfig(cfg), func(u *manager.Uploader) {
+    u.PartSize    = 256 << 20 <span class="c">// 256 MiB → up to 2.5 TB with 10k parts</span>
+    u.Concurrency = 32        <span class="c">// parts in flight at once = parallel TCP streams</span>
+})
+f, _ := os.Open("reel1_video.mxf")
+_, err := up.Upload(ctx, &amp;s3.PutObjectInput{
+    Bucket:            aws.String("studio-ingest"),
+    Key:               aws.String("title-123/imp/reel1_video.mxf"),
+    Body:              f,
+    ChecksumAlgorithm: types.ChecksumAlgorithmCrc64nvme, <span class="c">// verified by S3 per part</span>
+})</pre>
+<p>A failed part is retried on its own, so a dropped connection at 1.9 TB doesn't
+restart a 2 TB upload. This plays the same role as an MHL file: the checksum
+proves the bytes that arrived are the bytes that left.</p>
+
+<h3>2. Let a producer upload without AWS credentials</h3>
+<p>Netflix gives partners a portal (Backlot / Content Hub), not bucket keys.
+On S3 the equivalent is <b>presigned multipart upload</b>: your backend starts
+the upload and signs one URL per part; the partner's uploader PUTs parts
+directly to S3, in parallel; your backend completes it.</p>
+<pre><span class="c">// backend: start upload, hand out signed part URLs (valid for, say, 12h)</span>
+mu, _ := client.CreateMultipartUpload(ctx, &amp;s3.CreateMultipartUploadInput{
+    Bucket: aws.String(bkt), Key: aws.String(key),
+    ChecksumAlgorithm: types.ChecksumAlgorithmSha256,
+})
+ps := s3.NewPresignClient(client)
+for n := int32(1); n &lt;= numParts; n++ {
+    req, _ := ps.PresignUploadPart(ctx, &amp;s3.UploadPartInput{
+        Bucket: aws.String(bkt), Key: aws.String(key),
+        UploadId: mu.UploadId, PartNumber: aws.Int32(n),
+    }, s3.WithPresignExpires(12*time.Hour))
+    urls = append(urls, req.URL)
+}
+<span class="c">// partner: PUT each byte range to its URL, collect ETags
+// backend: CompleteMultipartUpload(UploadId, [{PartNumber, ETag}...])
+// tip: add a lifecycle rule AbortIncompleteMultipartUpload so abandoned parts don't cost money forever</span></pre>
+
+<h3>3. Read only the scene you need: ranged GET (MezzFS in miniature)</h3>
+<p>A chunk worker already knows (from the inspection step's frame index) the
+byte range of its scene. It fetches only that, in parallel sub-ranges for
+speed:</p>
+<pre><span class="c"># CLI: first 1 MiB of a 400 GB mezzanine (enough to read the container header)</span>
+aws s3api get-object --bucket mezz --key title-123/mezz.mxf \
+    --range bytes=0-1048575 header.bin</pre>
+<pre><span class="c">// Go: worker fetches [start, end] in 64 MiB slices, 8 at a time</span>
+func fetchRange(ctx context.Context, c *s3.Client, bkt, key string, start, end int64, w io.WriterAt) error {
+    const slice = 64 &lt;&lt; 20
+    g, ctx := errgroup.WithContext(ctx)
+    g.SetLimit(8)
+    for off := start; off &lt;= end; off += slice {
+        off, last := off, min(off+slice-1, end)
+        g.Go(func() error {
+            out, err := c.GetObject(ctx, &amp;s3.GetObjectInput{
+                Bucket: &amp;bkt, Key: &amp;key,
+                Range:  aws.String(fmt.Sprintf("bytes=%d-%d", off, last)),
+            })
+            if err != nil { return err }
+            defer out.Body.Close()
+            buf, err := io.ReadAll(out.Body)
+            if err != nil { return err }
+            _, err = w.WriteAt(buf, off-start)
+            return err
+        })
+    }
+    return g.Wait()
+}</pre>
+<p>If you'd rather mount than code, AWS's open-source <b>Mountpoint for Amazon
+S3</b> gives you a read-mostly FUSE mount similar to read-only MezzFS (Linux
+only).</p>
+
+<h3>4. Keep 200 TB of camera originals without paying hot-storage prices</h3>
+<pre><span class="c">// lifecycle rule: originals go to archive once the edit is locked; clean up stray parts</span>
+{
+  "Rules": [
+    { "ID": "ocf-to-archive", "Status": "Enabled",
+      "Filter": { "Prefix": "ocf/" },
+      "Transitions": [ { "Days": 90,  "StorageClass": "GLACIER_IR" },
+                       { "Days": 365, "StorageClass": "DEEP_ARCHIVE" } ] },
+    { "ID": "abort-stale-mpu", "Status": "Enabled", "Filter": {},
+      "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 7 } }
+  ]
+}</pre>
+<p>Netflix's Footage Upload FAQ notes that writing media to its archive tier can
+take upwards of 48 hours, which is why productions keep their 3-2-1 backups until
+archiving is confirmed.</p>
+
+<h2 id="ref">Reference architecture: S3 → MediaConvert → CloudFront</h2>
+<figure>
+<svg viewBox="0 0 900 200" role="img" aria-labelledby="vodT">
+  <title id="vodT">Video on Demand on AWS: source bucket event triggers Step Functions, MediaConvert transcodes, output bucket served via CloudFront</title>
+  <g font-size="12">
+    <rect x="10" y="70" width="130" height="60" rx="8" fill="var(--awsbg)" stroke="var(--aws)"/><text x="75" y="96" text-anchor="middle" font-weight="700">S3 source</text><text x="75" y="114" text-anchor="middle" class="m" font-size="11">mezzanine upload</text>
+    <rect x="175" y="70" width="110" height="60" rx="8" fill="var(--panel)" stroke="var(--line)"/><text x="230" y="96" text-anchor="middle" font-weight="700">Lambda</text><text x="230" y="114" text-anchor="middle" class="m" font-size="11">on ObjectCreated</text>
+    <rect x="320" y="55" width="170" height="90" rx="8" fill="var(--procbg)" stroke="var(--proc)"/><text x="405" y="80" text-anchor="middle" font-weight="700">Step Functions</text><text x="405" y="100" text-anchor="middle" font-size="11">ingest → process → publish</text><text x="405" y="118" text-anchor="middle" class="m" font-size="11">DynamoDB tracks state</text><text x="405" y="134" text-anchor="middle" class="m" font-size="11">SNS on success / error</text>
+    <rect x="525" y="70" width="130" height="60" rx="8" fill="var(--procbg)" stroke="var(--proc)"/><text x="590" y="96" text-anchor="middle" font-weight="700">MediaConvert</text><text x="590" y="114" text-anchor="middle" class="m" font-size="11">HLS + DASH ladder</text>
+    <rect x="690" y="70" width="90" height="60" rx="8" fill="var(--awsbg)" stroke="var(--aws)"/><text x="735" y="96" text-anchor="middle" font-weight="700">S3 out</text><text x="735" y="114" text-anchor="middle" class="m" font-size="11">segments</text>
+    <rect x="805" y="70" width="88" height="60" rx="8" fill="var(--cdnbg)" stroke="var(--cdn)"/><text x="849" y="96" text-anchor="middle" font-weight="700">CloudFront</text><text x="849" y="114" text-anchor="middle" class="m" font-size="11">CDN</text>
+  </g>
+  <g stroke="var(--muted)" stroke-width="1.5" fill="none" marker-end="url(#ar)">
+    <path d="M140 100 L173 100"/><path d="M285 100 L318 100"/><path d="M490 100 L523 100"/><path d="M655 100 L688 100"/><path d="M780 100 L803 100"/>
+  </g>
+  <text x="450" y="185" text-anchor="middle" font-size="11" class="m">Netflix equivalents: Backlot/Content Hub → Cosmos (Optimus/Plato/Stratum) → S3 → Open Connect</text>
+</svg>
+<figcaption>AWS's “Video on Demand on AWS” solution, deployable with CloudFormation.
+The main difference from Netflix is the CDN: CloudFront pulls from S3 when a
+viewer requests a file, while Open Connect pushes files to its caches ahead of
+time.</figcaption>
+</figure>
+
+<table>
+  <tr><th>Concern</th><th>Netflix</th><th>DIY on AWS</th></tr>
+  <tr><td>Partner upload</td><td>Backlot / Content Hub + Aspera, ingest centers</td><td>Presigned multipart S3 upload, Transfer Acceleration, Snowball for 100s of TB</td></tr>
+  <tr><td>Integrity</td><td>ASC MHL, IMF PKL hashes, automated inspection</td><td>S3 additional checksums (CRC64NVME / SHA-256), a validation Lambda</td></tr>
+  <tr><td>Storage</td><td>Internal object store on S3 (chunked, encrypted)</td><td>S3 + SSE-KMS, lifecycle to Glacier</td></tr>
+  <tr><td>Reading big sources</td><td>MezzFS range mounts, regional cache</td><td>Ranged GET, Mountpoint for S3</td></tr>
+  <tr><td>Encoding</td><td>Cosmos + chunked, shot-based encodes on Titus/EC2</td><td>MediaConvert (managed) or FFmpeg on AWS Batch / ECS</td></tr>
+  <tr><td>Delivery</td><td>Open Connect: push to ISP caches overnight</td><td>CloudFront: pull on demand from S3</td></tr>
+</table>
+
+<div class="card src">Sources (Netflix Tech Blog, Netflix Partner Help Center,
+Open Connect docs, AWS docs, FreeBSD talks) are listed with links in
+<a href="README.md">README.md</a>.</div>
+
+<script>
+// ---- transfer calculator
+(function(){
+  const s=document.getElementById('tSize'), b=document.getElementById('tBw'), e=document.getElementById('tEff'), o=document.getElementById('tOut');
+  function fmt(sec){ if(sec<3600) return (sec/60).toFixed(0)+' minutes'; if(sec<86400*2) return (sec/3600).toFixed(1)+' hours'; return (sec/86400).toFixed(1)+' days'; }
+  function upd(){ const tb=+s.value||0, g=+b.value, eff=Math.min(100,Math.max(1,+e.value||80))/100;
+    const sec=tb*1e12*8/(g*1e9*eff); o.innerHTML='≈ <b>'+fmt(sec)+'</b> of continuous transfer'; }
+  [s,b,e].forEach(x=>x.addEventListener('input',upd)); upd();
+})();
+
+// ---- chunk calculator
+(function(){
+  const r=document.getElementById('cRun'), c=document.getElementById('cChunk'), sp=document.getElementById('cSpeed'), w=document.getElementById('cW'), wv=document.getElementById('cWv'), o=document.getElementById('cOut');
+  function fmt(sec){ if(sec<3600) return (sec/60).toFixed(1)+' min'; if(sec<86400*2) return (sec/3600).toFixed(1)+' h'; return (sec/86400).toFixed(1)+' days'; }
+  function upd(){ const run=(+r.value||1)*60, ch=Math.max(1,+c.value||60), speed=+sp.value, W=+w.value;
+    wv.textContent=' '+W; const n=Math.ceil(run/ch), per=ch/speed, serial=run/speed, par=Math.ceil(n/W)*per;
+    o.innerHTML=n+' chunks · one machine: <b>'+fmt(serial)+'</b> · '+W+' machines: <b>'+fmt(par)+'</b>'+(W>=n?' <span style="color:var(--muted)">(more workers than chunks: shorter chunks would help)</span>':''); }
+  [r,c,sp,w].forEach(x=>x.addEventListener('input',upd)); upd();
+})();
+
+// ---- MezzFS parts strip
+(function(){
+  const g=document.getElementById('mzParts'); const NS='http://www.w3.org/2000/svg'; const n=40, x0=20, wpart=860/n;
+  const hot=new Set([2,3,4, 18,19, 33,34,35]);
+  for(let i=0;i<n;i++){ const r=document.createElementNS(NS,'rect');
+    r.setAttribute('x',x0+i*wpart); r.setAttribute('y',35); r.setAttribute('width',wpart-2); r.setAttribute('height',40); r.setAttribute('rx',3);
+    r.setAttribute('fill', hot.has(i)?'var(--aws)':'var(--awsbg)'); r.setAttribute('stroke','var(--aws)'); r.setAttribute('stroke-width','.6'); g.appendChild(r); }
+})();
+
+// ---- generic stepper
+function stepper(root, attr, notes, prev, next, noteEl){
+  let i=0; const els=[...root.querySelectorAll('['+attr+']')];
+  function show(){ els.forEach(el=>{ const k=+el.getAttribute(attr); el.classList.toggle('fade', k>i); el.classList.toggle('on', k<=i); });
+    noteEl.innerHTML='<b>'+(i+1)+'/'+notes.length+'</b> · '+notes[i]; prev.disabled=i===0; next.disabled=i===notes.length-1; }
+  prev.onclick=()=>{ if(i>0){i--;show();} }; next.onclick=()=>{ if(i<notes.length-1){i++;show();} }; show();
+}
+stepper(document.getElementById('enc'),'data-s',[
+  'A request arrives: “encode this mezzanine as AV1 4K with this recipe”. The source sits in S3; nothing is copied yet.',
+  '<b>Splitter</b> uses the frame index from inspection to cut the timeline into chunks (by shot/scene in modern Netflix encoding), following the recipe\'s chunking directives.',
+  '<b>Map:</b> every chunk becomes an independent Stratum function call in its own container. Each one reads only its frames from S3 (via MezzFS) and writes its encoded chunk back. A failed chunk is simply retried.',
+  '<b>Reduce:</b> the Assembler runs only when all chunks are done. It stitches the chunks in order (or, for packaging, just writes an index of where each chunk lives).',
+  '<b>Validator</b> calls a separate validation service to check the assembled stream; quality scores (VMAF) are computed by another service.',
+  '<b>Notifier</b> tells the caller (the streaming or studio workflow orchestrator) that the encode is done. The same flow repeats for every codec × resolution in the ladder.'
+], document.getElementById('encPrev'), document.getElementById('encNext'), document.getElementById('encNote'));
+
+stepper(document.getElementById('fill'),'data-f',[
+  'Each night every OCA asks the control plane in AWS for its <b>manifest</b>: the titles it should hold, based on popularity in its region. A new title shows up as a difference.',
+  'The control plane elects a few <b>fill masters</b> per cluster. Their escalation policy lets them go all the way to <b>S3</b> soon, so they download the title first.',
+  '<b>Peer fill:</b> other OCAs in the same cluster or subnet are now given the master as their cheapest fill source and copy from it locally, so S3 and the internet backbone are used once.',
+  '<b>Tier fill:</b> OCAs elsewhere copy from any OCA that has the title. The fill window moves west with the night. Once enough clusters hold copies, the title counts as “live” for release. Urgent fixes can use an out-of-cycle “fast track” fill.'
+], document.getElementById('fillPrev'), document.getElementById('fillNext'), document.getElementById('fillNote'));
+</script>
+</body>
+</html>

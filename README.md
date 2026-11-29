@@ -17,3 +17,6 @@ GitHub Pages.
 - [`cma-acp-bridge/`](cma-acp-bridge/) — an ACP agent that fronts a Claude
   Managed Agent, so local clients (t3code, Zed) can chat with it and approve its
   tool calls.
+- [`ott-media-pipeline/`](ott-media-pipeline/) — how Netflix and other OTT
+  platforms ingest, store (S3), process, and distribute huge audio/video files,
+  with S3 multipart/ranged-read examples.
