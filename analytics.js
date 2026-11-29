@@ -1,8 +1,11 @@
 (() => {
   'use strict';
 
-  // Keep local previews and other hosts out of production analytics.
-  if (window.location.hostname !== 'viveksb007.github.io') return;
+  // Skip local previews; allow GitHub Pages and custom domains.
+  const hostname = window.location.hostname;
+  if (hostname === 'localhost' || hostname.endsWith('.localhost') ||
+      hostname === '127.0.0.1' || hostname === '[::1]' ||
+      window.location.protocol === 'file:') return;
 
   const measurementId = 'G-MDHYNBH6MS';
   window.dataLayer = window.dataLayer || [];
